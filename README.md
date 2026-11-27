@@ -52,6 +52,9 @@ For development: `python -m pip install -e ".[dev]"`.
 # Local commits only (offline)
 provex report --repo . --since 2026-11-01 --until 2026-11-30 --format md --out report.md
 
+# The same report as a self-contained web page, to open in a browser or send to an auditor
+provex report --repo . --since 2026-11-01 --until 2026-11-30 --format html --out report.html
+
 # GitHub pull requests merged in the period (token read from the environment only)
 export GITHUB_TOKEN=...            # fine-grained, read-only; see "Token permissions"
 provex report --repo . --since 2026-11-01 --until 2026-11-30 --format json --out report.json \
@@ -64,7 +67,7 @@ provex report --repo . --since 2026-11-01 --until 2026-11-30 --format json --out
 |---|---|
 | `--repo PATH` | Repository to analyse (default `.`). |
 | `--since`, `--until` | First and last day, `YYYY-MM-DD`, **inclusive, in UTC**. |
-| `--format md\|csv\|json` | Output format (default `md`). |
+| `--format md\|csv\|json\|html` | Output format (default `md`). `html` is a single self-contained page: no JavaScript, and it loads nothing from the network. |
 | `--out FILE` | Output file (default: standard output). |
 | `--fail-on FLAG ...` | Exit 1 if any row raises a flag. Repeatable or comma-separated. |
 | `--mode auto\|local\|github` | `auto` (default) uses GitHub PRs when `GITHUB_TOKEN` is set and the repository is known, otherwise local commits. `github` requires a token. |
@@ -212,7 +215,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0              # full history; shallow clones miss commits
-      - uses: Lilpapigod22/provex@v0.3.1
+      - uses: Lilpapigod22/provex@v0.4.0
         with:
           since: "2026-11-01"         # default: 30 days before today
           until: "2026-11-30"         # default: today (UTC)
@@ -222,7 +225,8 @@ jobs:
 ```
 
 The report is uploaded as the workflow artifact `provex-report`, even when a `--fail-on` flag
-fails the job. Inputs: `since`, `until`, `format`, `fail-on`, `token` (default
+fails the job. With `format: md` it is also shown in the job summary; use `format: html` for a
+report to download and open in a browser. Inputs: `since`, `until`, `format`, `fail-on`, `token` (default
 `github.token`), plus optional `mode`, `artifact-name` and `license-key`.
 
 ## Limitations
@@ -251,6 +255,12 @@ Tests build throwaway git repositories and mock the GitHub API with `respx`. The
 network calls.
 
 ## Changelog
+
+**0.4.0**
+- New `--format html`: a self-contained, printable web report with summary cards and colour-coded
+  findings. It contains no JavaScript and its Content-Security-Policy blocks all network loads.
+
+**0.3.1**: shorter action description for the GitHub Marketplace listing.
 
 **0.3.0**: first source-available release.
 - Licensing: free for personal use and public repositories; provex Team ($20/month per

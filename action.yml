@@ -14,7 +14,7 @@ inputs:
     required: false
     default: ""
   format:
-    description: Report format, md, csv or json.
+    description: Report format, md, csv, json or html.
     required: false
     default: md
   fail-on:
@@ -80,8 +80,8 @@ runs:
       run: |
         set -euo pipefail
         case "$PROVEX_FORMAT" in
-          md|csv|json) ;;
-          *) echo "::error::provex: format must be md, csv or json"; exit 2 ;;
+          md|csv|json|html) ;;
+          *) echo "::error::provex: format must be md, csv, json or html"; exit 2 ;;
         esac
         utc_day() {
           python -c 'import datetime as d, sys; t = d.datetime.now(d.timezone.utc).date(); print(t - d.timedelta(days=int(sys.argv[1])))' "$1"

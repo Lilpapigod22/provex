@@ -1,4 +1,4 @@
-"""Turn collected records into Markdown, CSV, or JSON reports, and evaluate --fail-on flags."""
+"""Turn collected records into Markdown, CSV, JSON or HTML reports; evaluate --fail-on flags."""
 
 import csv
 import io
@@ -13,8 +13,8 @@ from provex.errors import InputError
 from provex.models import CommitRecord, PullRequestRecord
 
 Mode = Literal["commits", "prs"]
-Format = Literal["md", "csv", "json"]
-FORMATS: tuple[Format, ...] = ("md", "csv", "json")
+Format = Literal["md", "csv", "json", "html"]
+FORMATS: tuple[Format, ...] = ("md", "csv", "json", "html")
 Value = str | int | bool | None | list[str] | list[dict[str, str | bool]]
 Record = CommitRecord | PullRequestRecord
 
@@ -461,4 +461,8 @@ def render(report: Report, fmt: Format) -> str:
         return render_markdown(report)
     if fmt == "csv":
         return render_csv(report)
+    if fmt == "html":
+        from provex.html_report import render_html  # imported lazily: it depends on this module
+
+        return render_html(report)
     return render_json(report)
