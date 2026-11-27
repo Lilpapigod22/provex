@@ -1,0 +1,81 @@
+name: provex evidence
+
+# Dogfoods the composite action in this repository (uses: ./) on a real runner.
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: First day, YYYY-MM-DD (default 30 days ago)
+        required: false
+        default: ""
+      until:
+        description: Last day, YYYY-MM-DD (default today)
+        required: false
+        default: ""
+  schedule:
+    - cron: "23 7 1 * *" # monthly, 1st of the month, 07:23 UTC
+  push:
+    branches: [main]
+    paths:
+      - action.yml
+      - src/**
+      - .github/workflows/provex.yml
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+
+jobs:
+  report:
+    name: Report (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [local, github]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history; shallow clones miss commits
+
+      - name: Generate evidence report
+        id: provex
+        uses: ./
+        with:
+          since: ${{ inputs.since }}
+          until: ${{ inputs.until }}
+          format: md
+          mode: ${{ matrix.mode }}
+          artifact-name: provex-report-${{ matrix.mode }}
+
+      - name: Show report path
+        run: echo "Report written to ${{ steps.provex.outputs.report-path }}"
+
+  fail-on-gate:
+    # This repository has AI-assisted commits in November 2026, so the gate must fail.
+    # If it passes, exit codes are not reaching the workflow.
+    name: Fail-on gate works
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run gate that should fail
+        id: gate
+        uses: ./
+        continue-on-error: true
+        with:
+          since: "2026-11-01"
+          until: "2026-11-30"
+          mode: local
+          fail-on: ai-assisted
+          artifact-name: provex-report-gate
+
+      - name: Expect the gate to have failed
+        if: steps.gate.outcome != 'failure'
+        run: |
+          echo "::error::--fail-on ai-assisted should have failed this step (outcome: ${{ steps.gate.outcome }})"
+          exit 1

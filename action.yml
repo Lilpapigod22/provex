@@ -1,0 +1,116 @@
+name: provex evidence report
+description: >-
+  Report whether code changes were AI-assisted and properly reviewed, and upload the report
+  as a workflow artifact. No telemetry; network use is limited to the GitHub API.
+branding:
+  icon: check-square
+  color: blue
+
+inputs:
+  since:
+    description: First day of the period, YYYY-MM-DD (UTC, inclusive). Default 30 days before today.
+    required: false
+    default: ""
+  until:
+    description: Last day of the period, YYYY-MM-DD (UTC, inclusive). Default today.
+    required: false
+    default: ""
+  format:
+    description: Report format, md, csv or json.
+    required: false
+    default: md
+  fail-on:
+    description: >-
+      Flags that fail the step when any row raises them, space- or comma-separated
+      (ai-assisted, not-approved, stale-approval, self-approved, self-merged-unapproved,
+      checks-not-passed, no-checks, ai-unreviewed).
+    required: false
+    default: ""
+  token:
+    description: >-
+      GitHub token for PR evidence. Leave empty for local commit analysis only.
+      Needs read access to contents, pull requests, statuses and checks.
+    required: false
+    default: ${{ github.token }}
+  mode:
+    description: auto, local or github (see `provex report --help`).
+    required: false
+    default: auto
+  artifact-name:
+    description: Name of the uploaded workflow artifact.
+    required: false
+    default: provex-report
+  license-key:
+    description: >-
+      provex Team license key (store it as a secret). Removes the license notice from
+      reports. Required for commercial use on private repositories; see the README.
+    required: false
+    default: ""
+
+outputs:
+  report-path:
+    description: Path of the generated report file on the runner.
+    value: ${{ steps.report.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install provex
+      shell: bash
+      env:
+        PROVEX_ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --disable-pip-version-check --quiet "$PROVEX_ACTION_PATH"
+
+    - name: Generate report
+      id: report
+      shell: bash
+      # Inputs are passed through the environment, never interpolated into the script,
+      # so input values cannot inject shell commands.
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        PROVEX_SINCE: ${{ inputs.since }}
+        PROVEX_UNTIL: ${{ inputs.until }}
+        PROVEX_FORMAT: ${{ inputs.format }}
+        PROVEX_FAIL_ON: ${{ inputs.fail-on }}
+        PROVEX_MODE: ${{ inputs.mode }}
+        PROVEX_LICENSE_KEY: ${{ inputs.license-key }}
+      run: |
+        set -euo pipefail
+        case "$PROVEX_FORMAT" in
+          md|csv|json) ;;
+          *) echo "::error::provex: format must be md, csv or json"; exit 2 ;;
+        esac
+        utc_day() {
+          python -c 'import datetime as d, sys; t = d.datetime.now(d.timezone.utc).date(); print(t - d.timedelta(days=int(sys.argv[1])))' "$1"
+        }
+        since="${PROVEX_SINCE:-$(utc_day 30)}"
+        until="${PROVEX_UNTIL:-$(utc_day 0)}"
+        out="${RUNNER_TEMP}/provex-report.${PROVEX_FORMAT}"
+        echo "path=${out}" >> "$GITHUB_OUTPUT"
+
+        args=(report --repo "$GITHUB_WORKSPACE" --since "$since" --until "$until"
+              --format "$PROVEX_FORMAT" --out "$out" --mode "$PROVEX_MODE")
+        read -r -a flags <<< "${PROVEX_FAIL_ON//,/ }"
+        if [ "${#flags[@]}" -gt 0 ]; then
+          args+=(--fail-on "${flags[@]}")
+        fi
+
+        code=0
+        provex "${args[@]}" || code=$?
+        if [ "$PROVEX_FORMAT" = "md" ] && [ -f "$out" ]; then
+          cat "$out" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$code"
+
+    - name: Upload report
+      if: always() && steps.report.outputs.path != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.report.outputs.path }}
+        if-no-files-found: warn

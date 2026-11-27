@@ -1,0 +1,271 @@
+# provex
+
+**provex** produces an evidence report for the code changes in a Git repository. For every
+change in a date range, it records whether the change was **AI-assisted** and whether it was
+**reviewed properly**: approved by someone other than its author, on the commit that was
+merged, with passing checks.
+
+It runs locally and in GitHub Actions. It has no accounts, no servers and no telemetry, and it
+makes no LLM calls. Local analysis is fully offline. The only network traffic is to the GitHub
+REST API, and only when you supply a token.
+
+> provex output is **supporting evidence, not a compliance certification**. Detection is
+> heuristic. See [Limitations](#limitations).
+
+**Free** for personal use and for any use on public repositories. **$20/month per
+organization** for commercial use on private repositories. See [Pricing](#pricing).
+
+## Pricing
+
+| | Free | Team |
+|---|---|---|
+| For | Individuals, non-commercial use, and any use on public repositories | Companies using provex on private repositories |
+| Price | $0 | **$20 per month, per organization** |
+| Repositories, users, CI runners | Unlimited | Unlimited |
+| Updates | Yes | Yes, while subscribed |
+| Email support | No | Yes |
+| Reports without the license notice | No | Yes |
+
+**[Subscribe to provex Team](https://REPLACE-WITH-POLAR-CHECKOUT-LINK)** · Full terms:
+[COMMERCIAL.md](COMMERCIAL.md)
+
+Not sure which applies? If a company runs provex on its own private code, it needs Team. After
+subscribing, set the key from your purchase as `PROVEX_LICENSE_KEY` (CLI) or the
+`license-key` input (GitHub Action) to remove the license notice from reports.
+
+## Installation
+
+Requires Python 3.11+ and `git` on `PATH`.
+
+```bash
+git clone https://github.com/Lilpapigod22/provex.git
+cd provex
+python -m pip install .
+provex --version
+```
+
+For development: `python -m pip install -e ".[dev]"`.
+
+## Quick start
+
+```bash
+# Local commits only (offline)
+provex report --repo . --since 2026-11-01 --until 2026-11-30 --format md --out report.md
+
+# GitHub pull requests merged in the period (token read from the environment only)
+export GITHUB_TOKEN=...            # fine-grained, read-only; see "Token permissions"
+provex report --repo . --since 2026-11-01 --until 2026-11-30 --format json --out report.json \
+  --fail-on not-approved ai-unreviewed
+```
+
+### Options
+
+| Option | Meaning |
+|---|---|
+| `--repo PATH` | Repository to analyse (default `.`). |
+| `--since`, `--until` | First and last day, `YYYY-MM-DD`, **inclusive, in UTC**. |
+| `--format md\|csv\|json` | Output format (default `md`). |
+| `--out FILE` | Output file (default: standard output). |
+| `--fail-on FLAG ...` | Exit 1 if any row raises a flag. Repeatable or comma-separated. |
+| `--mode auto\|local\|github` | `auto` (default) uses GitHub PRs when `GITHUB_TOKEN` is set and the repository is known, otherwise local commits. `github` requires a token. |
+| `--github-repo OWNER/NAME` | Defaults to `$GITHUB_REPOSITORY`, then the `origin` remote. |
+| `--config FILE` | Rules file (default `REPO/.provex.toml`). |
+
+`GITHUB_API_URL` is honoured for GitHub Enterprise Server (it is set automatically in Actions).
+
+### `--fail-on` flags
+
+| Flag | Raised by a row when | Mode |
+|---|---|---|
+| `ai-assisted` | the change is AI-assisted | both |
+| `not-approved` | no independent approval (see below) on the final head commit | PR |
+| `stale-approval` | an approval targets a commit other than the final head | PR |
+| `self-approved` | one of the change's authors approved it | PR |
+| `self-merged-unapproved` | one of the change's authors merged it without an independent approval | PR |
+| `checks-not-passed` | head-commit checks failed or are still pending | PR |
+| `no-checks` | the head commit has no statuses or check runs at all | PR |
+| `ai-unreviewed` | AI-assisted **and** `not-approved` | PR |
+
+PR-only flags are an **input error** in local mode. A review gate never passes silently
+without review data.
+
+### Exit codes
+
+`0` success · `1` a `--fail-on` flag was raised (the report is still written) · `2` invalid
+input (bad date, not a git repository, missing token in PR mode, bad config) · `3` git or
+GitHub API failure.
+
+## What it detects
+
+**AI assistance**: a change is flagged when any rule matches. The first matching rule is
+reported as `matched_rule`.
+
+- **Commit trailers.** `Co-Authored-By:`, `Assisted-By:` or `Generated-By:` trailers naming
+  Claude, Copilot, Cursor, Codex or Gemini. Matching is deliberately specific: the Claude rule
+  keys on `@anthropic.com` or a Claude product/model name, so a human colleague named Claude
+  is not flagged. Only the final trailer paragraph counts, as in git. A "Co-authored-by" quoted
+  mid-message does not.
+- **Author identity.** Known agent accounts (e.g. `copilot-swe-agent[bot]`,
+  `devin-ai-integration[bot]`). In PR mode the GitHub login is checked too. Generic `[bot]`
+  accounts such as Dependabot are *not* flagged.
+- **Git notes** (optional). Any note, or one matching a pattern, under a configured notes ref.
+  An absent ref is skipped silently.
+
+In PR mode a PR is AI-assisted if any of its commits is.
+
+**Review evidence** (PR mode only):
+
+| Field | Meaning |
+|---|---|
+| `approvals` | Each reviewer's latest decisive review (approve / request changes / dismissed) that is an approval, with the commit it approved. |
+| `stale_approval` | Some approval is on a commit other than the PR's final head. |
+| `commit_authors` | GitHub logins of commit authors other than the PR opener. |
+| `self_approved` | An approval came from one of the change's authors. |
+| `self_merged` | The merger is one of the change's authors. Merging is not approving, so this alone is not a finding; it matters together with `approved_by_other`. |
+| `approved_by_other` | An independent approval exists on the final head commit. |
+| `checks_passed` | `true` if every commit status and latest check run on the head commit succeeded; `false` if any failed or is pending; empty if none were reported (counted separately as "No checks reported"). |
+
+Review follows the **four-eyes principle**: a change's *authors* are the PR opener plus every
+commit author, and an approval is *independent* only if it comes from a human (not a bot) who
+authored no part of the change. So a maintainer who pushes a fix-up commit to a contributor's PR
+and then approves it is not an independent reviewer, while an author who merges after a proper
+independent approval is fine.
+
+### Configuration: `.provex.toml`
+
+```toml
+use_default_rules = true    # keep built-in rules (default true)
+include_merges = false      # include merge commits in local mode (default false)
+
+[notes]
+ref = "ai"                  # refs/notes/ai; skipped silently if absent
+pattern = "(?i)assisted"    # optional; default: any note counts
+
+[[rules]]
+name = "agent-account"
+type = "author"             # matched against "Name <email>" (and GitHub login in PR mode)
+pattern = "(?i)acme-agent"
+
+[[rules]]
+name = "internal-assistant"
+type = "trailer"
+keys = ["Assisted-By"]      # optional; default Co-Authored-By, Assisted-By, Generated-By
+pattern = "(?i)acme-assistant"
+```
+
+Patterns are Python regular expressions. Unknown keys, invalid regexes and duplicate rule
+names are rejected with an error rather than ignored.
+
+## What it does NOT detect
+
+- AI use that leaves no trace: pasted chat output, IDE autocomplete, or agents configured not
+  to add trailers. **No flag does not mean no AI.**
+- Whether a review was *meaningful*. An approval is recorded, not judged.
+- Review outside GitHub pull requests (pair programming, other platforms, meetings).
+- Commits pushed directly to a branch, in PR mode. Use local mode to see those.
+- Historical check state. Checks are read when the report runs, not as they were at merge.
+- Code quality, security or licence issues.
+
+## Privacy
+
+All analysis runs on your machine or your CI runner. **Data stays local except for the GitHub
+API calls you explicitly enable** by setting `GITHUB_TOKEN`. Those go only to the configured
+GitHub API host (pagination links to any other host are refused). provex sends no telemetry and
+makes no LLM or other network calls.
+
+The token is read only from the environment, never from the command line (that would leak it
+into shell history and process lists). It is never printed or logged, including in error
+messages. Remote URLs, which can embed credentials, are never printed either. Reports name
+the repository by `owner/name` or directory name, not by absolute local path.
+
+### Token permissions
+
+Read-only is enough. In GitHub Actions:
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+```
+
+A fine-grained personal token needs read access to *Contents*, *Pull requests*, *Commit
+statuses* and *Checks* on the repository. PR mode makes about five API calls per merged PR.
+
+## GitHub Action
+
+```yaml
+name: provex
+on:
+  schedule: [{cron: "17 6 1 * *"}]   # monthly
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0              # full history; shallow clones miss commits
+      - uses: Lilpapigod22/provex@v0.3.0
+        with:
+          since: "2026-11-01"         # default: 30 days before today
+          until: "2026-11-30"         # default: today (UTC)
+          format: md
+          fail-on: not-approved,ai-unreviewed
+          license-key: ${{ secrets.PROVEX_LICENSE_KEY }}   # Team plan; omit on Free
+```
+
+The report is uploaded as the workflow artifact `provex-report`, even when a `--fail-on` flag
+fails the job. Inputs: `since`, `until`, `format`, `fail-on`, `token` (default
+`github.token`), plus optional `mode`, `artifact-name` and `license-key`.
+
+## Limitations
+
+- **Detection is heuristic.** It depends on tools and people leaving machine-readable traces,
+  and on rules matching them. Expect both false negatives (untraced AI use) and occasional
+  false positives (a pattern matching an unrelated name).
+- **Commit metadata is not authenticated.** Trailers, author names and notes can be added,
+  removed or forged by anyone with push access. provex does not verify signatures.
+- **Commit authors are known only by GitHub login.** A commit whose email is not linked to a
+  GitHub account cannot be attributed, so its author is not excluded from "independent"
+  approvals. Humans credited only via `Co-authored-by` trailers are not treated as authors.
+- **Check results are current, not historical**, and the dates are UTC days.
+- **The GitHub API caps PR commit listings at 250.** Larger PRs get a warning, and AI
+  detection for them may be incomplete.
+- The report is **supporting evidence, not a compliance certification**.
+
+## Development
+
+```bash
+python -m pip install -e ".[dev]"
+ruff check . && ruff format --check . && mypy && pytest
+```
+
+Tests build throwaway git repositories and mock the GitHub API with `respx`. They make no
+network calls.
+
+## Changelog
+
+**0.3.0**: first source-available release.
+- Licensing: free for personal use and public repositories; provex Team ($20/month per
+  organization) for commercial use on private repositories. Reports show a short license notice
+  unless a license key is set.
+- Four-eyes review evidence: the PR opener and every commit author count as authors; only an
+  approval on the final head commit by a human who authored none of the change is independent.
+- `self_approved` (approved by an author) is reported separately from `self_merged` (merged by
+  an author), with the `self-merged-unapproved` flag.
+- PRs with no checks are counted as "No checks reported" (`no-checks` flag), not as failed.
+
+## License
+
+provex is **source-available, not open source**. It is licensed under the
+[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)
+with an additional permission for any use on public repositories. Commercial use on private
+repositories requires a [provex Team](#pricing) license. Selling or redistributing provex
+commercially is not permitted. See [LICENSE](LICENSE) and [COMMERCIAL.md](COMMERCIAL.md).

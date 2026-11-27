@@ -1,0 +1,15 @@
+# provex detection rules for this repository.
+# Built-in rules cover Claude, Copilot, Cursor, Codex and Gemini trailers plus known
+# AI agent accounts. Set use_default_rules = false to replace them entirely.
+use_default_rules = true
+
+# Optional git notes namespace (refs/notes/ai). Skipped silently if it does not exist.
+[notes]
+ref = "ai"
+
+# Example project-specific rule:
+# [[rules]]
+# name = "internal-assistant"
+# type = "trailer"
+# keys = ["Assisted-By"]
+# pattern = "(?i)acme-assistant"
