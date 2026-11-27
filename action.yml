@@ -1,7 +1,5 @@
 name: provex evidence report
-description: >-
-  Report whether code changes were AI-assisted and properly reviewed, and upload the report
-  as a workflow artifact. No telemetry; network use is limited to the GitHub API.
+description: Report which merged PRs were AI-assisted and independently reviewed. Uploads the report as a workflow artifact.
 branding:
   icon: check-square
   color: blue
