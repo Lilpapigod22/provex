@@ -212,7 +212,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0              # full history; shallow clones miss commits
-      - uses: Lilpapigod22/provex@v0.3.0
+      - uses: Lilpapigod22/provex@v0.3.1
         with:
           since: "2026-11-01"         # default: 30 days before today
           until: "2026-11-30"         # default: today (UTC)
