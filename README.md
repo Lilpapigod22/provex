@@ -26,7 +26,7 @@ organization** for commercial use on private repositories. See [Pricing](#pricin
 | Email support | No | Yes |
 | Reports without the license notice | No | Yes |
 
-**[Subscribe to provex Team](https://REPLACE-WITH-POLAR-CHECKOUT-LINK)** · Full terms:
+**[Subscribe to provex Team](https://buy.polar.sh/polar_cl_CJGf5duNoSmqD6yL1qZpYVBytqwDiVt4NcHiV2Xcahf)** · Full terms:
 [COMMERCIAL.md](COMMERCIAL.md)
 
 Not sure which applies? If a company runs provex on its own private code, it needs Team. After
