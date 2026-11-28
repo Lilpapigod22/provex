@@ -28,6 +28,8 @@ class Approval:
     # GitHub's author_association for the review. None means "not recorded" (records built
     # by code rather than from the API); it is treated as trusted for backward compatibility.
     association: str | None = None
+    submitted_at: str | None = None  # ISO 8601 in UTC, when the review was submitted
+    after_merge: bool = False  # submitted after the PR was merged: not a pre-merge review
 
     @property
     def has_access(self) -> bool:

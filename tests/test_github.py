@@ -250,6 +250,23 @@ class TestAssessReviews:
         ]
         assert assess_reviews("alice", "bob", HEAD, reviews).approved_by_other
 
+    def test_approval_after_merge_does_not_count(self) -> None:
+        reviews = [review("bob", "APPROVED", HEAD, "2026-11-05T12:00:01Z")]
+        r = assess_reviews("alice", "alice", HEAD, reviews, merged_at="2026-11-05T12:00:00Z")
+        assert not r.approved_by_other
+        assert r.approvals[0].after_merge
+        assert r.approvals[0].submitted_at == "2026-11-05T12:00:01Z"
+
+    def test_approval_before_merge_counts_and_keeps_its_time(self) -> None:
+        reviews = [review("bob", "APPROVED", HEAD, "2026-11-05T10:00:00+02:00")]
+        r = assess_reviews("alice", "alice", HEAD, reviews, merged_at="2026-11-05T12:00:00Z")
+        assert r.approved_by_other and not r.approvals[0].after_merge
+        assert r.approvals[0].submitted_at == "2026-11-05T08:00:00Z"  # normalised to UTC
+
+    def test_without_merge_time_approvals_are_not_judged_late(self) -> None:
+        reviews = [review("bob", "APPROVED", HEAD, "2026-11-05T12:00:01Z")]
+        assert assess_reviews("alice", "carol", HEAD, reviews).approved_by_other
+
     def test_no_reviews(self) -> None:
         r = assess_reviews("alice", "alice", HEAD, [])
         assert r.approvals == () and not r.stale_approval

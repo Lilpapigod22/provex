@@ -34,7 +34,17 @@ def redact(text: str, secret: str) -> str:
 
 
 def _parse_ts(value: str) -> datetime:
-    return datetime.fromisoformat(value).astimezone(UTC)
+    dt = datetime.fromisoformat(value)
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
+def _parse_ts_or_none(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return _parse_ts(value)
+    except ValueError:
+        return None
 
 
 def _iso_z(dt: datetime) -> str:
@@ -250,16 +260,18 @@ def assess_reviews(
     head_sha: str,
     reviews: Sequence[Mapping[str, Any]],
     commit_authors: Sequence[str] = (),
+    merged_at: str | None = None,
 ) -> ReviewAssessment:
     """Derive approval evidence from a PR's reviews (four-eyes principle).
 
     The change's authors are the PR opener plus every commit author. An approval counts as
     independent only if it comes from a human who authored no part of the change, who belongs
     to the repository (owner, organization member or collaborator), and it is on the final
-    head commit. Each reviewer's *latest decisive* review counts (approve,
-    request changes, dismissed), matching how GitHub decides whether a PR is approved;
-    comment-only reviews never change a reviewer's standing. Merging is not approving: a
-    merge by an author is reported as ``self_merged``, not ``self_approved``.
+    head commit. An approval submitted after ``merged_at`` is not a review of the change
+    before it shipped, so it never counts as independent. Each reviewer's *latest decisive*
+    review counts (approve, request changes, dismissed), matching how GitHub decides whether
+    a PR is approved; comment-only reviews never change a reviewer's standing. Merging is not
+    approving: a merge by an author is reported as ``self_merged``, not ``self_approved``.
     """
     authors = {a.lower() for a in (author, *commit_authors) if a}
 
@@ -272,6 +284,16 @@ def assess_reviews(
         login = _login(review.get("user")) or "ghost"  # deleted accounts come back as null
         if review.get("state") in _DECISIVE_REVIEW_STATES:
             latest[login.lower()] = review
+    merged = _parse_ts_or_none(merged_at)
+
+    def after_merge(review: Mapping[str, Any]) -> bool:
+        submitted = _parse_ts_or_none(review.get("submitted_at"))
+        return merged is not None and submitted is not None and submitted > merged
+
+    def submitted_iso(review: Mapping[str, Any]) -> str | None:
+        submitted = _parse_ts_or_none(review.get("submitted_at"))
+        return _iso_z(submitted) if submitted else None
+
     approvals = tuple(
         Approval(
             reviewer=_login(r.get("user")) or "ghost",
@@ -279,6 +301,8 @@ def assess_reviews(
             is_bot=isinstance(r.get("user"), dict) and r["user"].get("type") == "Bot",
             # Fail closed: a review without an association is not treated as trusted.
             association=str(r.get("author_association") or "UNKNOWN").upper(),
+            submitted_at=submitted_iso(r),
+            after_merge=after_merge(r),
         )
         for r in latest.values()
         if r.get("state") == "APPROVED"
@@ -289,7 +313,11 @@ def assess_reviews(
         self_approved=any(is_author(a.reviewer) for a in approvals),
         self_merged=is_author(merged_by),
         approved_by_other=any(
-            a.commit_id == head_sha and not a.is_bot and a.has_access and not is_author(a.reviewer)
+            a.commit_id == head_sha
+            and not a.is_bot
+            and a.has_access
+            and not a.after_merge
+            and not is_author(a.reviewer)
             for a in approvals
         ),
     )
@@ -367,8 +395,9 @@ def _pr_record(
         ):
             commit_authors.append(login)
 
+    merged_at = _iso_z(_parse_ts(str(pr["merged_at"])))
     reviews = list(client.paginate(f"{base}/pulls/{number}/reviews"))
-    review = assess_reviews(author, merged_by, head_sha, reviews, commit_authors)
+    review = assess_reviews(author, merged_by, head_sha, reviews, commit_authors, merged_at)
 
     status = client.get_json(f"{base}/commits/{head_sha}/status", {"per_page": 100})
     runs = list(
@@ -381,7 +410,7 @@ def _pr_record(
         number=number,
         title=str(pr.get("title") or ""),
         author=author or "ghost",
-        merged_at=_iso_z(_parse_ts(str(pr["merged_at"]))),
+        merged_at=merged_at,
         merged_by=merged_by,
         head_sha=head_sha,
         approvals=review.approvals,

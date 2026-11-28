@@ -143,6 +143,10 @@ class TestMarkdown:
         md = render_markdown(pr_report(outsider))
         assert "mallory (no repo access) @ `aaaaaaa`" in md
 
+    def test_late_approval_is_marked(self) -> None:
+        late = pr(6, approvals=(Approval("bob", HEAD, after_merge=True),), approved_by_other=False)
+        assert "bob (after merge) @ `aaaaaaa`" in render_markdown(pr_report(late))
+
     def test_commit_mode(self) -> None:
         md = render_markdown(commit_report(commit(HEAD, True), commit(OLD, False)))
         assert "| Approved by another person | n/a (local mode) |" in md
@@ -226,6 +230,8 @@ class TestCsvJson:
                 "bot": False,
                 "association": None,
                 "has_access": True,
+                "submitted_at": None,
+                "after_merge": False,
             }
         ]
         assert doc["fail_on"]["flagged"] == [{"row": "#4", "flags": ["ai-unreviewed"]}]

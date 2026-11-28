@@ -127,6 +127,7 @@ In PR mode a PR is AI-assisted if any of its commits is.
 | `self_merged` | The merger is one of the change's authors. Merging is not approving, so this alone is not a finding; it matters together with `approved_by_other`. |
 | `approved_by_other` | An independent approval exists on the final head commit. |
 | `approvals[].association` (JSON) | GitHub's author association of the reviewer, e.g. `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`. |
+| `approvals[].submitted_at`, `approvals[].after_merge` (JSON) | When the approval was submitted, and whether that was after the merge. An approval given after the merge never counts as independent. |
 | `checks_passed` | `true` if every commit status and latest check run on the head commit succeeded; `false` if any failed or is pending; empty if none were reported (counted separately as "No checks reported"). |
 
 Review follows the **four-eyes principle**: a change's *authors* are the PR opener plus every

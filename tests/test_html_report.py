@@ -158,6 +158,15 @@ class TestContent:
         assert "mallory</span> · no repository access (first time contributor), not counted" in html
         assert "No independent approval" in html
 
+    def test_approval_time_and_late_approval(self) -> None:
+        on_time = Approval("bob", HEAD, submitted_at="2026-11-12T08:30:00Z")
+        late = Approval("carol", HEAD, submitted_at="2026-11-12T10:00:00Z", after_merge=True)
+        html = render_html(pr_report(pr(7, approvals=(on_time, late))))
+        assert (
+            'on final commit · <time title="2026-11-12T08:30:00Z">2026-11-12 08:30</time>' in html
+        )
+        assert 'carol</span> · approved after merge <time title="2026-11-12T10:00:00Z">' in html
+
     def test_all_clean(self) -> None:
         html = render_html(pr_report(pr(1), pr(2)))
         assert 'All <span class="n">2</span> pull requests have a clean review record.' in html

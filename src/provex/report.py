@@ -225,6 +225,8 @@ def row_values(rec: Record) -> dict[str, Value]:
             "bot": a.is_bot,
             "association": a.association,
             "has_access": a.has_access,
+            "submitted_at": a.submitted_at,
+            "after_merge": a.after_merge,
         }
         for a in rec.approvals
     ]
@@ -268,7 +270,8 @@ def limitations(mode: Mode) -> list[str]:
             "collaborator, per GitHub's author association) counts as independent. Commit "
             "authors are known only when their commit email is linked to a GitHub account.",
             "Approvals use each reviewer's latest decisive review (approve, request changes, "
-            "dismissed). Bot approvals are listed but never count as approval by another person. "
+            "dismissed). Bot approvals, and approvals submitted after the merge, are listed but "
+            "never count as approval by another person. "
             "Merging is not approving: a merge by an author is reported as self-merged.",
             "Only pull requests merged on GitHub are included; commits pushed directly to a "
             "branch are not covered in PR mode.",
@@ -311,7 +314,8 @@ def _md_cell(name: str, value: Value) -> str:
             return "none"
         return ", ".join(
             f"{_md_escape(str(a['reviewer']))}{' (bot)' if a['bot'] else ''}"
-            f"{'' if a.get('has_access', True) else ' (no repo access)'} "
+            f"{'' if a.get('has_access', True) else ' (no repo access)'}"
+            f"{' (after merge)' if a.get('after_merge') else ''} "
             f"@ `{str(a['commit_id'])[:7]}`"
             for a in value
             if isinstance(a, dict)

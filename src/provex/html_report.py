@@ -239,13 +239,17 @@ def _pr_review(p: PullRequestRecord) -> str:
             lines.append(f'<div class="v-muted">{who} · bot, not counted</div>')
         elif a.reviewer.lower() in authors:
             lines.append(f'<div class="v-bad">✕ {who} · an author of this PR</div>')
+        elif a.after_merge:
+            when = f" {_time(a.submitted_at)}" if a.submitted_at else ""
+            lines.append(f'<div class="v-bad">✕ {who} · approved after merge{when}</div>')
         elif not a.has_access:
             role = (a.association or "unknown").lower().replace("_", " ")
             lines.append(
                 f'<div class="v-bad">✕ {who} · no repository access ({_e(role)}), not counted</div>'
             )
         elif a.commit_id == p.head_sha:
-            lines.append(f'<div class="v-good">✓ {who} · on final commit</div>')
+            when = f" · {_time(a.submitted_at)}" if a.submitted_at else ""
+            lines.append(f'<div class="v-good">✓ {who} · on final commit{when}</div>')
         else:
             lines.append(
                 f'<div class="v-warn">◷ {who} · on older <code>{_e(a.commit_id[:7])}</code></div>'
