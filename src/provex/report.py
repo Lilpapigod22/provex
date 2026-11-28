@@ -58,7 +58,7 @@ _MD_HEADERS: dict[str, str] = {
     "checks_passed": "Checks passed",
 }
 
-PRICING_URL = "https://github.com/Lilpapigod22/provex#pricing"
+PRICING_URL = "https://github.com/plamen-nedyalkov/provex#pricing"
 LICENSE_NOTICE = (
     "provex is free for personal use and public repositories. Commercial use on private "
     f"repositories requires a provex Team license: {PRICING_URL}"

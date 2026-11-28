@@ -38,7 +38,7 @@ subscribing, set the key from your purchase as `PROVEX_LICENSE_KEY` (CLI) or the
 Requires Python 3.11+ and `git` on `PATH`.
 
 ```bash
-git clone https://github.com/Lilpapigod22/provex.git
+git clone https://github.com/plamen-nedyalkov/provex.git
 cd provex
 python -m pip install .
 provex --version
@@ -215,7 +215,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0              # full history; shallow clones miss commits
-      - uses: Lilpapigod22/provex@v0.5.0
+      - uses: plamen-nedyalkov/provex@v0.5.1
         with:
           since: "2026-11-01"         # default: 30 days before today
           until: "2026-11-30"         # default: today (UTC)
@@ -255,6 +255,9 @@ Tests build throwaway git repositories and mock the GitHub API with `respx`. The
 network calls.
 
 ## Changelog
+
+**0.5.1**: the project moved to `plamen-nedyalkov/provex`. Use
+`uses: plamen-nedyalkov/provex@v0.5.1` in workflows; links in reports point to the new address.
 
 **0.5.0**
 - Redesigned HTML report. A one-line verdict ("7 of 11 pull requests need attention") with a
