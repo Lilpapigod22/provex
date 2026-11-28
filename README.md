@@ -222,7 +222,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0              # full history; shallow clones miss commits
-      - uses: plamen-nedyalkov/provex@v0.5.1
+      - uses: plamen-nedyalkov/provex@v0.6.0
         with:
           since: "2026-11-01"         # default: 30 days before today
           until: "2026-11-30"         # default: today (UTC)
@@ -281,6 +281,19 @@ Tests build throwaway git repositories and mock the GitHub API with `respx`. The
 network calls.
 
 ## Changelog
+
+**0.6.0**: stricter, checkable review evidence. Existing command lines and workflows keep
+working; JSON and CSV only gain fields.
+- An approval counts as independent only if the reviewer belongs to the repository (owner,
+  organization member or collaborator). On public repositories anyone can submit an approving
+  review; those are now listed as "no repository access" and not counted.
+- Approvals record when they were submitted. An approval given after the merge is not counted.
+- `--base BRANCH` (Action input `base`) limits the report to pull requests merged into one
+  branch, e.g. `main`.
+- PR numbers, titles and commit IDs link to GitHub in Markdown and HTML reports.
+- Every report file gets a `.sha256` file; the Action writes the hash to the job summary.
+- HTML report colours meet WCAG AA contrast in the light and dark themes.
+- Team plan: the first month is free; support email in [COMMERCIAL.md](COMMERCIAL.md).
 
 **0.5.1**: the project moved to `plamen-nedyalkov/provex`. Use
 `uses: plamen-nedyalkov/provex@v0.5.1` in workflows; links in reports point to the new address.
