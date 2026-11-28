@@ -1,4 +1,4 @@
-"""HTML report: self-contained, escaped, and carrying the same columns as the Markdown table."""
+"""HTML report: self-contained, escaped, compact, and still showing every field."""
 
 import dataclasses
 from html import unescape
@@ -8,18 +8,11 @@ from pathlib import Path
 import pytest
 
 from provex.cli import main
-from provex.html_report import render_html
-from provex.report import (
-    _MD_HEADERS,
-    COMMIT_FIELDS,
-    DISCLAIMER,
-    LICENSE_NOTICE,
-    PR_FIELDS,
-    PRICING_URL,
-    render,
-)
+from provex.html_report import pr_findings, render_html, severity
+from provex.models import Approval
+from provex.report import DISCLAIMER, LICENSE_NOTICE, PRICING_URL, render
 from tests.conftest import GitRepo
-from tests.test_report import HEAD, commit, commit_report, pr, pr_report, sample_prs
+from tests.test_report import HEAD, OLD, commit, commit_report, pr, pr_report, sample_prs
 
 VOID = {"meta", "br", "hr", "img", "link", "input"}
 
@@ -84,42 +77,81 @@ class TestStructure:
         assert "@import" not in html and "url(" not in html
         assert set(doc.hrefs) <= {PRICING_URL}
 
-    def test_same_columns_as_markdown_verdicts_first(self) -> None:
+    def test_compact_columns(self) -> None:
         doc = parse(render_html(pr_report(*sample_prs())))
-        assert sorted(doc.headers) == sorted(_MD_HEADERS[f] for f in PR_FIELDS)
-        assert doc.headers[:7] == [
-            "PR",
-            "Title",
-            "Approved by other",
-            "Stale approval",
-            "Self-approved",
-            "Self-merged",
-            "Checks passed",
-        ]
+        cols = ["Status", "Pull request", "Review", "Checks", "AI"]
+        assert doc.headers == cols * 2  # "Needs attention" and "Clean" tables
 
     def test_commit_columns(self) -> None:
         doc = parse(render_html(commit_report(commit(HEAD, True))))
-        assert sorted(doc.headers) == sorted(_MD_HEADERS[f] for f in COMMIT_FIELDS)
-        assert doc.headers[:3] == ["Commit", "Subject", "AI-assisted"]
+        assert doc.headers == ["Commit", "Change", "AI"]
+
+    def test_every_cell_is_labelled_for_mobile(self) -> None:
+        html = render_html(pr_report(*sample_prs()))
+        assert html.count("<td ") == html.count('data-label="') == 4 * 5
 
     def test_dates_are_short_with_full_value_on_hover(self) -> None:
         html = render_html(pr_report(*sample_prs()))
-        assert '<span class="nowrap" title="2026-11-12T09:00:00Z">2026-11-12 09:00</span>' in html
+        assert '<time title="2026-11-12T09:00:00Z">2026-11-12 09:00</time>' in html
 
     def test_render_dispatches_html(self) -> None:
         report = pr_report(*sample_prs())
         assert render(report, "html") == render_html(report)
 
 
+class TestFindings:
+    def test_clean_pr_has_no_findings(self) -> None:
+        assert pr_findings(pr(1)) == []
+        assert severity([]) == "good"
+
+    def test_findings_worst_first(self) -> None:
+        third = sample_prs()[2]
+        assert [text for text, _ in pr_findings(third)] == [
+            "No independent approval",
+            "Approved by its author",
+            "Checks failed or pending",
+            "Approval on an older commit",
+        ]
+        assert severity(pr_findings(third)) == "bad"
+
+    def test_warning_only(self) -> None:
+        stale = pr(5, stale_approval=True, approvals=(Approval("bob", HEAD), Approval("eve", OLD)))
+        assert pr_findings(stale) == [("Approval on an older commit", "warn")]
+        assert severity(pr_findings(pr(6, checks_passed=None))) == "warn"
+
+
 class TestContent:
-    def test_summary_cards_and_findings(self) -> None:
+    def test_verdict_and_summary(self) -> None:
         html = render_html(pr_report(*sample_prs()))
-        assert '<div class="n">4</div><div class="l">Total changes</div>' in html
-        assert '<div class="n">2</div><div class="l">Approved by another person</div>' in html
-        assert 'class="chip c-bad">failed / pending<' in html  # PR #3
-        assert 'class="chip c-muted">none reported<' in html  # PR #4
-        assert 'class="chip c-warn">stale<' in html
+        assert '<span class="n v-bad">2</span> of 4 pull requests need attention.' in html
+        assert "2 of 4 (50%) were approved on their final commit" in html
+        assert '<div class="n">1</div><div class="l">Checks failed or pending</div>' in html
+        assert 'class="chip k-bad">✕ Failed / pending<' in html  # PR #3
+        assert 'class="chip k-warn">None reported<' in html  # PR #4
+        assert 'class="chip k-warn">Approval on an older commit<' in html
         assert DISCLAIMER in html
+
+    def test_attention_rows_listed_before_clean_rows(self) -> None:
+        html = render_html(pr_report(*sample_prs()))
+        order = [html.index(f'class="num">#{n}<') for n in (3, 4, 1, 2)]
+        assert order == sorted(order)
+        assert html.index("Needs attention") < html.index(">Clean <")
+
+    def test_every_field_is_shown(self) -> None:
+        html = render_html(pr_report(*sample_prs()))
+        assert "also committed: <b>veselin</b>" in html  # commit author
+        assert "merged by <b>alice</b> (an author)" in html  # self-merged
+        assert f"head <code>{HEAD[:12]}</code>" in html
+        assert "<code>trailer:copilot</code>" in html  # matched rule
+        assert "on older <code>bbbbbbb</code>" not in html  # bob authored a commit of #3 ...
+        assert '✕ <span class="who">bob</span> · an author of this PR' in html  # ... so flagged
+        assert '✓ <span class="who">bob</span> · on final commit' in html
+        assert "No approvals" in html
+
+    def test_all_clean(self) -> None:
+        html = render_html(pr_report(pr(1), pr(2)))
+        assert 'All <span class="n">2</span> pull requests have a clean review record.' in html
+        assert "Needs attention" not in html
 
     def test_untrusted_text_is_escaped(self) -> None:
         evil = pr(9, title='<script>alert(1)</script> & "quoted" <img src=x onerror=y>')
@@ -131,7 +163,8 @@ class TestContent:
     def test_flagged_rows_are_marked(self) -> None:
         html = render_html(pr_report(*sample_prs(), fail_on=("stale-approval",)))
         assert "Fail-on (stale-approval): FAILED" in html
-        assert html.count('<tr class="flagged">') == 1
+        assert html.count(' flagged"') == 1
+        assert "fails gate: stale-approval" in html
 
     def test_license_notice_links_to_pricing(self) -> None:
         report = pr_report(*sample_prs())
@@ -141,12 +174,16 @@ class TestContent:
         assert LICENSE_NOTICE not in licensed and PRICING_URL not in licensed
 
     def test_local_mode_and_empty(self) -> None:
-        html = render_html(commit_report(commit(HEAD, True)))
-        assert 'n/a</div><div class="l">Approved by another person · local mode' in html
+        html = render_html(commit_report(commit(HEAD, True), commit(OLD, False)))
+        assert '<span class="n">1</span> of 2 commits are marked AI-assisted.' in html
         assert "Local commit mode has no review data" in html
+        assert "<code>trailer:claude</code>" in html
         empty = render_html(commit_report())
         assert "No changes found in this period." in empty
-        assert '<div class="card t-muted"><div class="n">0</div>' in empty
+        assert "No commits found in this period." in empty
+        no_prs = render_html(pr_report())
+        assert "No pull requests were merged in this period." in no_prs
+        assert parse(no_prs).errors == []
 
 
 def test_cli_writes_html(repo: GitRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

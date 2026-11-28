@@ -215,7 +215,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0              # full history; shallow clones miss commits
-      - uses: Lilpapigod22/provex@v0.4.0
+      - uses: Lilpapigod22/provex@v0.5.0
         with:
           since: "2026-11-01"         # default: 30 days before today
           until: "2026-11-30"         # default: today (UTC)
@@ -255,6 +255,13 @@ Tests build throwaway git repositories and mock the GitHub API with `respx`. The
 network calls.
 
 ## Changelog
+
+**0.5.0**
+- Redesigned HTML report. A one-line verdict ("7 of 11 pull requests need attention") with a
+  coverage bar, then pull requests split into *Needs attention* and *Clean*. Each row has five
+  columns (status, pull request, review, checks, AI) instead of fifteen, so nothing scrolls
+  sideways; every field is still shown. Reviews say who approved and whether it was on the final
+  commit. On phones each row becomes a card. Markdown, CSV and JSON output is unchanged.
 
 **0.4.0**
 - New `--format html`: a self-contained, printable web report with summary cards and colour-coded
