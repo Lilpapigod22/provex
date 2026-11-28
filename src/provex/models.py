@@ -56,3 +56,4 @@ class PullRequestRecord:
     # is not linked to a GitHub account cannot be attributed and are not listed).
     commit_authors: tuple[str, ...] = ()
     self_merged: bool = False  # the merger is a change author
+    base_ref: str | None = None  # branch the PR was merged into, e.g. "main"

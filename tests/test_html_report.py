@@ -167,6 +167,10 @@ class TestContent:
         )
         assert 'carol</span> · approved after merge <time title="2026-11-12T10:00:00Z">' in html
 
+    def test_target_branch_shown(self) -> None:
+        html = render_html(pr_report(pr(8, base_ref="main")))
+        assert "into <b>main</b>" in html
+
     def test_all_clean(self) -> None:
         html = render_html(pr_report(pr(1), pr(2)))
         assert 'All <span class="n">2</span> pull requests have a clean review record.' in html

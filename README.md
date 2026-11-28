@@ -72,6 +72,7 @@ provex report --repo . --since 2026-11-01 --until 2026-11-30 --format json --out
 | `--fail-on FLAG ...` | Exit 1 if any row raises a flag. Repeatable or comma-separated. |
 | `--mode auto\|local\|github` | `auto` (default) uses GitHub PRs when `GITHUB_TOKEN` is set and the repository is known, otherwise local commits. `github` requires a token. |
 | `--github-repo OWNER/NAME` | Defaults to `$GITHUB_REPOSITORY`, then the `origin` remote. |
+| `--base BRANCH` | PR mode only: include only pull requests merged into `BRANCH` (e.g. `main`). Default: every target branch. Auditors usually ask about the production branch. |
 | `--config FILE` | Rules file (default `REPO/.provex.toml`). |
 
 `GITHUB_API_URL` is honoured for GitHub Enterprise Server (it is set automatically in Actions).
@@ -128,6 +129,7 @@ In PR mode a PR is AI-assisted if any of its commits is.
 | `approved_by_other` | An independent approval exists on the final head commit. |
 | `approvals[].association` (JSON) | GitHub's author association of the reviewer, e.g. `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`. |
 | `approvals[].submitted_at`, `approvals[].after_merge` (JSON) | When the approval was submitted, and whether that was after the merge. An approval given after the merge never counts as independent. |
+| `base_ref` (CSV, JSON) | The branch the PR was merged into. |
 | `checks_passed` | `true` if every commit status and latest check run on the head commit succeeded; `false` if any failed or is pending; empty if none were reported (counted separately as "No checks reported"). |
 
 Review follows the **four-eyes principle**: a change's *authors* are the PR opener plus every
@@ -224,6 +226,7 @@ jobs:
           since: "2026-11-01"         # default: 30 days before today
           until: "2026-11-30"         # default: today (UTC)
           format: md
+          base: main                  # only PRs merged into main; omit for all branches
           fail-on: not-approved,ai-unreviewed
           license-key: ${{ secrets.PROVEX_LICENSE_KEY }}   # Team plan; omit on Free
 ```
@@ -231,7 +234,7 @@ jobs:
 The report is uploaded as the workflow artifact `provex-report`, even when a `--fail-on` flag
 fails the job. With `format: md` it is also shown in the job summary; use `format: html` for a
 report to download and open in a browser. Inputs: `since`, `until`, `format`, `fail-on`, `token` (default
-`github.token`), plus optional `mode`, `artifact-name` and `license-key`.
+`github.token`), plus optional `base`, `mode`, `artifact-name` and `license-key`.
 
 ## Limitations
 

@@ -221,6 +221,8 @@ def _pr_main(p: PullRequestRecord) -> str:
     others = [c for c in p.commit_authors if c.lower() != p.author.lower()]
     if others:
         extra.append("also committed: " + ", ".join(f"<b>{_e(c)}</b>" for c in others))
+    if p.base_ref:
+        extra.append(f"into <b>{_e(p.base_ref)}</b>")
     extra.append(f"head <code>{_e(p.head_sha[:12])}</code>")
     return (
         f'<div class="t"><span class="num">#{_e(p.number)}</span>{_e(p.title)}</div>'
@@ -455,11 +457,7 @@ def _help_tone(key: str) -> Tone:
 
 def render_html(report: Report) -> str:
     is_prs = report.mode == "prs"
-    source = (
-        "GitHub pull requests merged in the period"
-        if is_prs
-        else "Local git commits reachable from HEAD"
-    )
+    source = report.scope
     period = f"{report.since.isoformat()} to {report.until.isoformat()} (UTC, inclusive)"
 
     out: list[str] = [

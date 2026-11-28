@@ -30,6 +30,11 @@ inputs:
       Needs read access to contents, pull requests, statuses and checks.
     required: false
     default: ${{ github.token }}
+  base:
+    description: >-
+      Only pull requests merged into this branch, e.g. main. Default: all branches.
+    required: false
+    default: ""
   mode:
     description: auto, local or github (see `provex report --help`).
     required: false
@@ -76,6 +81,7 @@ runs:
         PROVEX_FORMAT: ${{ inputs.format }}
         PROVEX_FAIL_ON: ${{ inputs.fail-on }}
         PROVEX_MODE: ${{ inputs.mode }}
+        PROVEX_BASE: ${{ inputs.base }}
         PROVEX_LICENSE_KEY: ${{ inputs.license-key }}
       run: |
         set -euo pipefail
@@ -93,6 +99,9 @@ runs:
 
         args=(report --repo "$GITHUB_WORKSPACE" --since "$since" --until "$until"
               --format "$PROVEX_FORMAT" --out "$out" --mode "$PROVEX_MODE")
+        if [ -n "$PROVEX_BASE" ]; then
+          args+=(--base "$PROVEX_BASE")
+        fi
         read -r -a flags <<< "${PROVEX_FAIL_ON//,/ }"
         if [ "${#flags[@]}" -gt 0 ]; then
           args+=(--fail-on "${flags[@]}")

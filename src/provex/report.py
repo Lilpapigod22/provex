@@ -19,7 +19,8 @@ Value = str | int | bool | None | list[str] | list[dict[str, str | bool | None]]
 Record = CommitRecord | PullRequestRecord
 
 COMMIT_FIELDS: tuple[str, ...] = ("sha", "author", "date", "subject", "ai_assisted", "matched_rule")
-PR_FIELDS: tuple[str, ...] = (
+# The Markdown table keeps the v0.5 columns; CSV and JSON carry every field, new ones at the end.
+PR_MD_FIELDS: tuple[str, ...] = (
     "number",
     "title",
     "author",
@@ -36,6 +37,7 @@ PR_FIELDS: tuple[str, ...] = (
     "self_merged",
     "checks_passed",
 )
+PR_FIELDS: tuple[str, ...] = (*PR_MD_FIELDS, "base_ref")
 
 _MD_HEADERS: dict[str, str] = {
     "sha": "Commit",
@@ -167,6 +169,7 @@ class Report:
     fail_on: tuple[str, ...] = ()
     warnings: tuple[str, ...] = field(default=())
     licensed: bool = False  # a license key was supplied; suppresses the license notice
+    base_branch: str | None = None  # --base: only PRs merged into this branch
 
     @property
     def records(self) -> tuple[Record, ...]:
@@ -175,6 +178,19 @@ class Report:
     @property
     def fields(self) -> tuple[str, ...]:
         return PR_FIELDS if self.mode == "prs" else COMMIT_FIELDS
+
+    @property
+    def md_fields(self) -> tuple[str, ...]:
+        return PR_MD_FIELDS if self.mode == "prs" else COMMIT_FIELDS
+
+    @property
+    def scope(self) -> str:
+        """Which changes the report covers, in words."""
+        if self.mode != "prs":
+            return "Local git commits reachable from HEAD"
+        if self.base_branch:
+            return f"GitHub pull requests merged into {self.base_branch} in the period"
+        return "GitHub pull requests merged in the period (all target branches)"
 
     def summary(self) -> Summary:
         recs = self.records
@@ -246,6 +262,7 @@ def row_values(rec: Record) -> dict[str, Value]:
         "self_approved": rec.self_approved,
         "self_merged": rec.self_merged,
         "checks_passed": rec.checks_passed,
+        "base_ref": rec.base_ref,
     }
 
 
@@ -338,11 +355,7 @@ def render_markdown(report: Report) -> str:
     def count(v: int | None) -> str:
         return na if v is None else str(v)
 
-    source = (
-        "GitHub pull requests merged in the period"
-        if report.mode == "prs"
-        else "Local git commits reachable from HEAD"
-    )
+    source = report.scope
     lines = [
         "# provex evidence report",
         "",
@@ -387,11 +400,11 @@ def render_markdown(report: Report) -> str:
     if not report.records:
         lines += ["_No changes found in this period._", ""]
     else:
-        lines.append("| " + " | ".join(_MD_HEADERS[f] for f in report.fields) + " |")
-        lines.append("|" + "|".join("---" for _ in report.fields) + "|")
+        lines.append("| " + " | ".join(_MD_HEADERS[f] for f in report.md_fields) + " |")
+        lines.append("|" + "|".join("---" for _ in report.md_fields) + "|")
         for rec in report.records:
             values = row_values(rec)
-            lines.append("| " + " | ".join(_md_cell(f, values[f]) for f in report.fields) + " |")
+            lines.append("| " + " | ".join(_md_cell(f, values[f]) for f in report.md_fields) + " |")
         lines.append("")
 
     lines += ["## Limitations", ""]
@@ -444,6 +457,7 @@ def render_json(report: Report) -> str:
         },
         "generated_at": _iso(report.generated_at),
         "mode": report.mode,
+        "base_branch": report.base_branch,
         "rules_source": report.rules_source,
         "summary": {
             "total_changes": s.total,

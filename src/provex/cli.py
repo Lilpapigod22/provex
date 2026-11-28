@@ -30,6 +30,8 @@ from provex.report import FAIL_FLAGS, FORMATS, Format, Mode, Report, render, val
 EXIT_FAIL_ON = 1
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# Conservative subset of git's ref-name rules: no spaces, control characters or "..".
+_BRANCH_RE = re.compile(r"^(?!.*\.\.)[A-Za-z0-9._/-]{1,250}$")
 
 
 def parse_day(value: str) -> date:
@@ -91,6 +93,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--github-repo",
         metavar="OWNER/NAME",
         help="GitHub repository (default: $GITHUB_REPOSITORY, else the origin remote)",
+    )
+    rep.add_argument(
+        "--base",
+        metavar="BRANCH",
+        help="PR mode: only pull requests merged into BRANCH, e.g. main (default: all branches)",
     )
     rep.add_argument("--config", type=Path, help="rules file (default: REPO/.provex.toml)")
     return parser
@@ -156,6 +163,16 @@ def run_report(args: argparse.Namespace, token: str) -> int:
                 "GITHUB_REPOSITORY or --github-repo); reporting local commits only."
             )
     validate_fail_on(flags, mode)  # before any slow work
+    base_branch: str | None = (args.base or "").strip() or None
+    if base_branch is not None:
+        if not _BRANCH_RE.match(base_branch):
+            raise InputError(f"--base must be a branch name such as main (got {base_branch!r})")
+        if mode != "prs":
+            # Fail closed: the local commit walk cannot tell which branch a change went into.
+            raise InputError(
+                "--base needs GitHub PR evidence, but the report is in local commit mode; "
+                "set GITHUB_TOKEN (and use --mode github) or drop --base"
+            )
 
     start, end = day_bounds(since, until)
     if mode == "prs":
@@ -163,7 +180,9 @@ def run_report(args: argparse.Namespace, token: str) -> int:
         api_url = os.environ.get("GITHUB_API_URL", "").strip() or DEFAULT_API_URL
         notes = read_notes(repo, config.notes_ref)
         with GitHubClient(token, api_url) as client:
-            prs, pr_warnings = collect_pull_requests(client, slug, start, end, config, notes)
+            prs, pr_warnings = collect_pull_requests(
+                client, slug, start, end, config, notes, base_branch=base_branch
+            )
         warnings += pr_warnings
         commits = []
     else:
@@ -189,6 +208,7 @@ def run_report(args: argparse.Namespace, token: str) -> int:
         fail_on=tuple(flags),
         warnings=tuple(warnings),
         licensed=bool(os.environ.get("PROVEX_LICENSE_KEY", "").strip()),
+        base_branch=base_branch,
     )
     fmt = cast(Format, args.format)
     _write(render(report, fmt), args.out)

@@ -13,6 +13,7 @@ from provex.report import (
     DISCLAIMER,
     LICENSE_NOTICE,
     PR_FIELDS,
+    PR_MD_FIELDS,
     Report,
     render,
     render_csv,
@@ -146,6 +147,17 @@ class TestMarkdown:
     def test_late_approval_is_marked(self) -> None:
         late = pr(6, approvals=(Approval("bob", HEAD, after_merge=True),), approved_by_other=False)
         assert "bob (after merge) @ `aaaaaaa`" in render_markdown(pr_report(late))
+
+    def test_scope_names_the_target_branch(self) -> None:
+        all_branches = render_markdown(pr_report(pr(1)))
+        assert "merged in the period (all target branches)" in all_branches
+        only_main = dataclasses.replace(pr_report(pr(1, base_ref="main")), base_branch="main")
+        md = render_markdown(only_main)
+        assert "| Source | GitHub pull requests merged into main in the period |" in md
+        assert json.loads(render_json(only_main))["rows"][0]["base_ref"] == "main"
+        # The Markdown table keeps its v0.5 columns.
+        header = next(ln for ln in md.splitlines() if ln.startswith("| PR |"))
+        assert header.count(" | ") == len(PR_MD_FIELDS) - 1
 
     def test_commit_mode(self) -> None:
         md = render_markdown(commit_report(commit(HEAD, True), commit(OLD, False)))

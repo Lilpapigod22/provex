@@ -422,7 +422,14 @@ def _pr_record(
         matched_rule=matched,
         commit_authors=tuple(commit_authors),
         self_merged=review.self_merged,
+        base_ref=_base_ref(pr),
     )
+
+
+def _base_ref(pr: Mapping[str, Any]) -> str | None:
+    base = pr.get("base")
+    ref = base.get("ref") if isinstance(base, dict) else None
+    return ref if isinstance(ref, str) and ref else None
 
 
 def collect_pull_requests(
@@ -432,8 +439,11 @@ def collect_pull_requests(
     end: datetime,
     config: Config,
     notes: Mapping[str, str] | None = None,
+    base_branch: str | None = None,
 ) -> tuple[list[PullRequestRecord], list[str]]:
     """Return evidence for PRs merged in ``[start, end)``, plus any warnings.
+
+    With ``base_branch``, only PRs merged into that branch are included (filtered by the API).
 
     Closed PRs are walked newest-updated first. A PR's ``updated_at`` is never earlier than
     its ``merged_at``, so the walk can stop at the first PR last updated before ``start``.
@@ -441,9 +451,10 @@ def collect_pull_requests(
     base = f"/repos/{repo_slug}"
     warnings: list[str] = []
     records: list[PullRequestRecord] = []
-    pulls = client.paginate(
-        f"{base}/pulls", {"state": "closed", "sort": "updated", "direction": "desc"}
-    )
+    params = {"state": "closed", "sort": "updated", "direction": "desc"}
+    if base_branch:
+        params["base"] = base_branch
+    pulls = client.paginate(f"{base}/pulls", params)
     for summary in pulls:
         if _parse_ts(str(summary["updated_at"])) < start:
             break

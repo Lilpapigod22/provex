@@ -101,6 +101,7 @@ def mock_pr(
             "merged_by": user(merged_by) if merged_by else None,
             "merged_at": merged_at,
             "head": {"sha": head},
+            "base": {"ref": "main"},
         }
     )
     if mock_reviews:
@@ -370,6 +371,18 @@ class TestCollect:
         assert rec.checks_passed is False
         assert rec.ai_assisted and rec.matched_rule == "trailer:claude"
         assert rec.merged_at == "2026-11-12T09:00:00Z"
+        assert rec.base_ref == "main"
+        assert rec.approvals[0].submitted_at == "2026-11-11T00:00:00Z"
+        assert not rec.approvals[0].after_merge
+
+    def test_base_branch_filter_is_sent_to_the_api(
+        self, client: GitHubClient, router: respx.MockRouter
+    ) -> None:
+        route = router.get(f"{BASE}/pulls", params={"base": "main"}).respond(json=[])
+        records, _ = collect_pull_requests(
+            client, SLUG, START, END, default_config(), base_branch="main"
+        )
+        assert route.called and records == []
 
     def test_commit_authors_feed_four_eyes_check(
         self, client: GitHubClient, router: respx.MockRouter

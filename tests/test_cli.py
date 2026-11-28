@@ -127,6 +127,19 @@ class TestFailOn:
         assert run("--repo", populated.path, *NOV, "--fail-on", "stale-approval") == 2
         assert "needs GitHub PR evidence" in capsys.readouterr().err
 
+    def test_base_in_local_mode_is_input_error(
+        self, populated: GitRepo, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run("--repo", populated.path, *NOV, "--base", "main") == 2
+        assert "--base needs GitHub PR evidence" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("bad", ["two words", "a..b", "x\ny"])
+    def test_invalid_base_branch(
+        self, populated: GitRepo, capsys: pytest.CaptureFixture[str], bad: str
+    ) -> None:
+        assert run("--repo", populated.path, *NOV, "--base", bad) == 2
+        assert "--base must be a branch name" in capsys.readouterr().err
+
     def test_unknown_flag(self, populated: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
         assert run("--repo", populated.path, *NOV, "--fail-on", "bogus") == 2
         assert "unknown --fail-on flag" in capsys.readouterr().err
@@ -240,6 +253,31 @@ class TestGitHubMode:
         assert doc["mode"] == "prs" and doc["repo"] == "acme/widgets"
         captured = capsys.readouterr()
         assert TOKEN not in out.read_text() + captured.out + captured.err
+
+    def test_base_branch_is_sent_and_reported(
+        self, populated: GitRepo, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv("GITHUB_TOKEN", TOKEN)
+        monkeypatch.setenv("GITHUB_REPOSITORY", "acme/widgets")
+        out = tmp_path / "r.json"
+        with respx.mock() as router:
+            route = router.get(
+                "https://api.github.com/repos/acme/widgets/pulls", params={"base": "release/1.x"}
+            ).respond(json=[])
+            code = run(
+                "--repo",
+                populated.path,
+                *NOV,
+                "--base",
+                "release/1.x",
+                "--format",
+                "json",
+                "--out",
+                out,
+            )
+        assert code == 0 and route.called
+        doc = json.loads(out.read_text())
+        assert doc["base_branch"] == "release/1.x"
 
     def test_api_error_exit_code_and_no_token_leak(
         self,
