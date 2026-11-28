@@ -5,6 +5,7 @@ Exit codes: 0 success, 1 a ``--fail-on`` flag was raised, 2 invalid input or usa
 """
 
 import argparse
+import hashlib
 import os
 import re
 import sys
@@ -115,17 +116,26 @@ def _github_slug(explicit: str | None, repo: Path) -> str | None:
     return f"{remote[0]}/{remote[1]}" if remote else None
 
 
-def _write(text: str, out: Path | None) -> None:
+def _write(text: str, out: Path | None) -> str:
+    """Write the report and return the SHA-256 of its bytes.
+
+    For a file, a ``FILE.sha256`` sidecar in ``sha256sum`` format is written next to it, so
+    the report can be checked later with ``sha256sum -c`` or ``Get-FileHash``.
+    """
+    data = text.encode("utf-8")
+    digest = hashlib.sha256(data).hexdigest()
     if out is None or str(out) == "-":
         sys.stdout.write(text)
-        return
+        return digest
     if not out.parent.is_dir():
         raise InputError(f"output directory does not exist: {out.parent}")
+    sidecar = out.with_name(out.name + ".sha256")
     try:
-        with out.open("w", encoding="utf-8", newline="") as fh:
-            fh.write(text)
+        out.write_bytes(data)
+        sidecar.write_text(f"{digest}  {out.name}\n", encoding="utf-8", newline="\n")
     except OSError as exc:
-        raise InputError(f"cannot write {out}: {exc.strerror}") from None
+        raise InputError(f"cannot write {exc.filename or out}: {exc.strerror}") from None
+    return digest
 
 
 def run_report(args: argparse.Namespace, token: str) -> int:
@@ -211,7 +221,7 @@ def run_report(args: argparse.Namespace, token: str) -> int:
         base_branch=base_branch,
     )
     fmt = cast(Format, args.format)
-    _write(render(report, fmt), args.out)
+    digest = _write(render(report, fmt), args.out)
 
     for warning in warnings:
         print(f"provex: warning: {warning}", file=sys.stderr)
@@ -222,6 +232,7 @@ def run_report(args: argparse.Namespace, token: str) -> int:
         f"-> {where}",
         file=sys.stderr,
     )
+    print(f"provex: sha256 {digest}", file=sys.stderr)
     flagged = report.flagged()
     if flagged:
         for label, hits in flagged[:50]:

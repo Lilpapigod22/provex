@@ -1,5 +1,6 @@
 """End-to-end CLI behaviour: exit codes, error messages, outputs, and token hygiene."""
 
+import hashlib
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -43,6 +44,23 @@ class TestLocalReports:
         assert "| AI-assisted | 1 |" in text
         assert "`trailer:claude`" in text
         assert "## Limitations" in text and "not a compliance certification" in text
+
+    def test_sha256_sidecar_matches_the_report(
+        self, populated: GitRepo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        out = tmp_path / "r.html"
+        assert run("--repo", populated.path, *NOV, "--format", "html", "--out", out) == 0
+        digest = hashlib.sha256(out.read_bytes()).hexdigest()
+        assert (tmp_path / "r.html.sha256").read_text() == f"{digest}  r.html\n"
+        assert f"provex: sha256 {digest}" in capsys.readouterr().err
+
+    def test_sha256_printed_for_stdout(
+        self, populated: GitRepo, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run("--repo", populated.path, *NOV) == 0
+        captured = capsys.readouterr()
+        digest = hashlib.sha256(captured.out.encode("utf-8")).hexdigest()
+        assert f"provex: sha256 {digest}" in captured.err
 
     def test_json_and_csv(self, populated: GitRepo, tmp_path: Path) -> None:
         assert (

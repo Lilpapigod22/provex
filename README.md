@@ -237,6 +237,24 @@ fails the job. With `format: md` it is also shown in the job summary; use `forma
 report to download and open in a browser. Inputs: `since`, `until`, `format`, `fail-on`, `token` (default
 `github.token`), plus optional `base`, `mode`, `artifact-name` and `license-key`.
 
+### Verifying a report
+
+Every report written to a file gets a `FILE.sha256` file next to it, in the format
+`sha256sum` uses, and the hash is printed (`provex: sha256 ...`). The GitHub Action uploads both
+files and writes the hash to the job log and summary, which GitHub keeps with the workflow run.
+To check that a report you were given is the one that run produced:
+
+```bash
+sha256sum -c provex-report.html.sha256              # Linux, macOS: shasum -a 256 -c
+```
+
+```powershell
+(Get-FileHash provex-report.html -Algorithm SHA256).Hash   # Windows; compare with the run
+```
+
+A hash proves a file is unchanged only when compared with a copy kept somewhere the sender
+cannot edit, such as the workflow run's log. It is not a signature.
+
 ## Limitations
 
 - **Detection is heuristic.** It depends on tools and people leaving machine-readable traces,

@@ -54,6 +54,9 @@ outputs:
   report-path:
     description: Path of the generated report file on the runner.
     value: ${{ steps.report.outputs.path }}
+  sha256:
+    description: SHA-256 of the report file, also written to the job summary and log.
+    value: ${{ steps.report.outputs.sha256 }}
 
 runs:
   using: composite
@@ -95,6 +98,7 @@ runs:
         since="${PROVEX_SINCE:-$(utc_day 30)}"
         until="${PROVEX_UNTIL:-$(utc_day 0)}"
         out="${RUNNER_TEMP}/provex-report.${PROVEX_FORMAT}"
+        rm -f "$out" "$out.sha256"   # never report a hash left over from an earlier step
         echo "path=${out}" >> "$GITHUB_OUTPUT"
 
         args=(report --repo "$GITHUB_WORKSPACE" --since "$since" --until "$until"
@@ -112,6 +116,12 @@ runs:
         if [ "$PROVEX_FORMAT" = "md" ] && [ -f "$out" ]; then
           cat "$out" >> "$GITHUB_STEP_SUMMARY"
         fi
+        if [ -f "$out.sha256" ]; then
+          sha="$(cut -d' ' -f1 "$out.sha256")"
+          echo "sha256=${sha}" >> "$GITHUB_OUTPUT"
+          echo "provex report SHA-256: ${sha}"
+          printf '\n**Report SHA-256:** `%s` (%s)\n' "$sha" "$(basename "$out")" >> "$GITHUB_STEP_SUMMARY"
+        fi
         exit "$code"
 
     - name: Upload report
@@ -119,5 +129,7 @@ runs:
       uses: actions/upload-artifact@v4
       with:
         name: ${{ inputs.artifact-name }}
-        path: ${{ steps.report.outputs.path }}
+        path: |
+          ${{ steps.report.outputs.path }}
+          ${{ steps.report.outputs.path }}.sha256
         if-no-files-found: warn
