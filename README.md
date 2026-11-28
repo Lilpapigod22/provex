@@ -20,14 +20,14 @@ organization** for commercial use on private repositories. See [Pricing](#pricin
 | | Free | Team |
 |---|---|---|
 | For | Individuals, non-commercial use, and any use on public repositories | Companies using provex on private repositories |
-| Price | $0 | **$20 per month, per organization** |
+| Price | $0 | **$20 per month, per organization**, first month free |
 | Repositories, users, CI runners | Unlimited | Unlimited |
 | Updates | Yes | Yes, while subscribed |
 | Email support | No | Yes |
 | Reports without the license notice | No | Yes |
 
-**[Subscribe to provex Team](https://buy.polar.sh/polar_cl_CJGf5duNoSmqD6yL1qZpYVBytqwDiVt4NcHiV2Xcahf)** · Full terms:
-[COMMERCIAL.md](COMMERCIAL.md)
+**[Start a free month of provex Team](https://buy.polar.sh/polar_cl_CJGf5duNoSmqD6yL1qZpYVBytqwDiVt4NcHiV2Xcahf)** · Full terms:
+[COMMERCIAL.md](COMMERCIAL.md) · Questions: plamen.p.nedyalkov@gmail.com
 
 Not sure which applies? If a company runs provex on its own private code, it needs Team. After
 subscribing, set the key from your purchase as `PROVEX_LICENSE_KEY` (CLI) or the
