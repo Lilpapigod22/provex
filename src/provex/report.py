@@ -15,7 +15,7 @@ from provex.models import CommitRecord, PullRequestRecord
 Mode = Literal["commits", "prs"]
 Format = Literal["md", "csv", "json", "html"]
 FORMATS: tuple[Format, ...] = ("md", "csv", "json", "html")
-Value = str | int | bool | None | list[str] | list[dict[str, str | bool]]
+Value = str | int | bool | None | list[str] | list[dict[str, str | bool | None]]
 Record = CommitRecord | PullRequestRecord
 
 COMMIT_FIELDS: tuple[str, ...] = ("sha", "author", "date", "subject", "ai_assisted", "matched_rule")
@@ -218,8 +218,15 @@ def row_values(rec: Record) -> dict[str, Value]:
             "ai_assisted": rec.ai_assisted,
             "matched_rule": rec.matched_rule,
         }
-    approvals: list[dict[str, str | bool]] = [
-        {"reviewer": a.reviewer, "commit_id": a.commit_id, "bot": a.is_bot} for a in rec.approvals
+    approvals: list[dict[str, str | bool | None]] = [
+        {
+            "reviewer": a.reviewer,
+            "commit_id": a.commit_id,
+            "bot": a.is_bot,
+            "association": a.association,
+            "has_access": a.has_access,
+        }
+        for a in rec.approvals
     ]
     return {
         "number": rec.number,
@@ -257,8 +264,9 @@ def limitations(mode: Mode) -> list[str]:
             "counted separately, not as failed.",
             "Review follows the four-eyes principle: a change's authors are the PR opener and "
             "every commit author, and only an approval on the final head commit by a human who "
-            "authored none of it counts as independent. Commit authors are known only when "
-            "their commit email is linked to a GitHub account.",
+            "authored none of it and belongs to the repository (owner, organization member or "
+            "collaborator, per GitHub's author association) counts as independent. Commit "
+            "authors are known only when their commit email is linked to a GitHub account.",
             "Approvals use each reviewer's latest decisive review (approve, request changes, "
             "dismissed). Bot approvals are listed but never count as approval by another person. "
             "Merging is not approving: a merge by an author is reported as self-merged.",
@@ -302,7 +310,8 @@ def _md_cell(name: str, value: Value) -> str:
         if not value:
             return "none"
         return ", ".join(
-            f"{_md_escape(str(a['reviewer']))}{' (bot)' if a['bot'] else ''} "
+            f"{_md_escape(str(a['reviewer']))}{' (bot)' if a['bot'] else ''}"
+            f"{'' if a.get('has_access', True) else ' (no repo access)'} "
             f"@ `{str(a['commit_id'])[:7]}`"
             for a in value
             if isinstance(a, dict)

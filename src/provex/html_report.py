@@ -239,6 +239,11 @@ def _pr_review(p: PullRequestRecord) -> str:
             lines.append(f'<div class="v-muted">{who} · bot, not counted</div>')
         elif a.reviewer.lower() in authors:
             lines.append(f'<div class="v-bad">✕ {who} · an author of this PR</div>')
+        elif not a.has_access:
+            role = (a.association or "unknown").lower().replace("_", " ")
+            lines.append(
+                f'<div class="v-bad">✕ {who} · no repository access ({_e(role)}), not counted</div>'
+            )
         elif a.commit_id == p.head_sha:
             lines.append(f'<div class="v-good">✓ {who} · on final commit</div>')
         else:
@@ -410,7 +415,8 @@ _HELP_PRS = (
     ("✓ Clean", "Approved on its final commit by a person who authored none of it; checks passed."),
     (
         "No independent approval",
-        "No human who isn't an author approved the final commit. Bot approvals never count.",
+        "No human who isn't an author and who belongs to the repository (owner, organization "
+        "member or collaborator) approved the final commit. Bot approvals never count.",
     ),
     ("Approved by its author", "The PR opener or one of its commit authors approved it."),
     (

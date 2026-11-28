@@ -138,6 +138,11 @@ class TestMarkdown:
         assert "none reported" in table[3]
         assert "| veselin |" in table[3]  # other commit authors column
 
+    def test_reviewer_without_access_is_marked(self) -> None:
+        outsider = pr(5, approvals=(Approval("mallory", HEAD, association="NONE"),))
+        md = render_markdown(pr_report(outsider))
+        assert "mallory (no repo access) @ `aaaaaaa`" in md
+
     def test_commit_mode(self) -> None:
         md = render_markdown(commit_report(commit(HEAD, True), commit(OLD, False)))
         assert "| Approved by another person | n/a (local mode) |" in md
@@ -213,7 +218,16 @@ class TestCsvJson:
             "inclusive": True,
         }
         assert doc["rows"][3]["checks_passed"] is None
-        assert doc["rows"][0]["approvals"] == [{"reviewer": "bob", "commit_id": HEAD, "bot": False}]
+        # v0.5 keys keep their values; later versions only add keys.
+        assert doc["rows"][0]["approvals"] == [
+            {
+                "reviewer": "bob",
+                "commit_id": HEAD,
+                "bot": False,
+                "association": None,
+                "has_access": True,
+            }
+        ]
         assert doc["fail_on"]["flagged"] == [{"row": "#4", "flags": ["ai-unreviewed"]}]
         assert DISCLAIMER in doc["limitations"]
 

@@ -52,8 +52,23 @@ def user(login: str, kind: str = "User") -> dict[str, str]:
     return {"login": login, "type": kind}
 
 
-def review(login: str, state: str, commit: str, at: str, kind: str = "User") -> dict[str, Any]:
-    return {"user": user(login, kind), "state": state, "commit_id": commit, "submitted_at": at}
+def review(
+    login: str,
+    state: str,
+    commit: str,
+    at: str,
+    kind: str = "User",
+    association: str | None = "MEMBER",
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "user": user(login, kind),
+        "state": state,
+        "commit_id": commit,
+        "submitted_at": at,
+    }
+    if association is not None:
+        out["author_association"] = association
+    return out
 
 
 def gh_commit(sha: str, message: str, name: str = "Alice", login: str = "alice") -> dict[str, Any]:
@@ -206,6 +221,34 @@ class TestAssessReviews:
             [review("autoapprove[bot]", "APPROVED", HEAD, "2026-11-02", "Bot")],
         )
         assert r.approvals[0].is_bot and not r.approved_by_other
+
+    @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR", "member"])
+    def test_reviewer_with_repo_access_counts(self, association: str) -> None:
+        reviews = [review("bob", "APPROVED", HEAD, "2026-11-02", association=association)]
+        r = assess_reviews("alice", "bob", HEAD, reviews)
+        assert r.approved_by_other and r.approvals[0].has_access
+
+    @pytest.mark.parametrize(
+        "association", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE"]
+    )
+    def test_reviewer_without_repo_access_does_not_count(self, association: str) -> None:
+        # On a public repository anyone can submit an "approved" review.
+        reviews = [review("mallory", "APPROVED", HEAD, "2026-11-02", association=association)]
+        r = assess_reviews("alice", "bob", HEAD, reviews)
+        assert not r.approved_by_other
+        assert r.approvals[0].association == association and not r.approvals[0].has_access
+
+    def test_missing_association_fails_closed(self) -> None:
+        reviews = [review("bob", "APPROVED", HEAD, "2026-11-02", association=None)]
+        r = assess_reviews("alice", "carol", HEAD, reviews)
+        assert r.approvals[0].association == "UNKNOWN" and not r.approved_by_other
+
+    def test_outsider_approval_does_not_hide_a_real_one(self) -> None:
+        reviews = [
+            review("mallory", "APPROVED", HEAD, "2026-11-02", association="NONE"),
+            review("carol", "APPROVED", HEAD, "2026-11-03", association="COLLABORATOR"),
+        ]
+        assert assess_reviews("alice", "bob", HEAD, reviews).approved_by_other
 
     def test_no_reviews(self) -> None:
         r = assess_reviews("alice", "alice", HEAD, [])

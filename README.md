@@ -126,11 +126,14 @@ In PR mode a PR is AI-assisted if any of its commits is.
 | `self_approved` | An approval came from one of the change's authors. |
 | `self_merged` | The merger is one of the change's authors. Merging is not approving, so this alone is not a finding; it matters together with `approved_by_other`. |
 | `approved_by_other` | An independent approval exists on the final head commit. |
+| `approvals[].association` (JSON) | GitHub's author association of the reviewer, e.g. `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`. |
 | `checks_passed` | `true` if every commit status and latest check run on the head commit succeeded; `false` if any failed or is pending; empty if none were reported (counted separately as "No checks reported"). |
 
 Review follows the **four-eyes principle**: a change's *authors* are the PR opener plus every
 commit author, and an approval is *independent* only if it comes from a human (not a bot) who
-authored no part of the change. So a maintainer who pushes a fix-up commit to a contributor's PR
+authored no part of the change **and belongs to the repository**: its owner, a member of the
+owning organization, or an invited collaborator (GitHub's `author_association`). On a public
+repository anyone can leave an "approved" review; those approvals are listed but never count. So a maintainer who pushes a fix-up commit to a contributor's PR
 and then approves it is not an independent reviewer, while an author who merges after a proper
 independent approval is fine.
 

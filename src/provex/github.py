@@ -254,8 +254,9 @@ def assess_reviews(
     """Derive approval evidence from a PR's reviews (four-eyes principle).
 
     The change's authors are the PR opener plus every commit author. An approval counts as
-    independent only if it comes from a human who authored no part of the change and it is
-    on the final head commit. Each reviewer's *latest decisive* review counts (approve,
+    independent only if it comes from a human who authored no part of the change, who belongs
+    to the repository (owner, organization member or collaborator), and it is on the final
+    head commit. Each reviewer's *latest decisive* review counts (approve,
     request changes, dismissed), matching how GitHub decides whether a PR is approved;
     comment-only reviews never change a reviewer's standing. Merging is not approving: a
     merge by an author is reported as ``self_merged``, not ``self_approved``.
@@ -276,6 +277,8 @@ def assess_reviews(
             reviewer=_login(r.get("user")) or "ghost",
             commit_id=str(r.get("commit_id") or ""),
             is_bot=isinstance(r.get("user"), dict) and r["user"].get("type") == "Bot",
+            # Fail closed: a review without an association is not treated as trusted.
+            association=str(r.get("author_association") or "UNKNOWN").upper(),
         )
         for r in latest.values()
         if r.get("state") == "APPROVED"
@@ -286,7 +289,7 @@ def assess_reviews(
         self_approved=any(is_author(a.reviewer) for a in approvals),
         self_merged=is_author(merged_by),
         approved_by_other=any(
-            a.commit_id == head_sha and not a.is_bot and not is_author(a.reviewer)
+            a.commit_id == head_sha and not a.is_bot and a.has_access and not is_author(a.reviewer)
             for a in approvals
         ),
     )

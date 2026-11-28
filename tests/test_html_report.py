@@ -148,6 +148,16 @@ class TestContent:
         assert '✓ <span class="who">bob</span> · on final commit' in html
         assert "No approvals" in html
 
+    def test_reviewer_without_access_is_explained(self) -> None:
+        outsider = pr(
+            5,
+            approvals=(Approval("mallory", HEAD, association="FIRST_TIME_CONTRIBUTOR"),),
+            approved_by_other=False,
+        )
+        html = render_html(pr_report(outsider))
+        assert "mallory</span> · no repository access (first time contributor), not counted" in html
+        assert "No independent approval" in html
+
     def test_all_clean(self) -> None:
         html = render_html(pr_report(pr(1), pr(2)))
         assert 'All <span class="n">2</span> pull requests have a clean review record.' in html

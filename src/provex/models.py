@@ -14,11 +14,25 @@ class CommitRecord:
     matched_rule: str | None
 
 
+# GitHub author associations that imply the reviewer belongs to the repository: an owner, a
+# member of the owning organization, or an invited collaborator. Anyone else (CONTRIBUTOR,
+# FIRST_TIME_CONTRIBUTOR, NONE, ...) can leave an "approved" review on a public repository.
+TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+
+
 @dataclass(frozen=True)
 class Approval:
     reviewer: str
     commit_id: str
     is_bot: bool = False
+    # GitHub's author_association for the review. None means "not recorded" (records built
+    # by code rather than from the API); it is treated as trusted for backward compatibility.
+    association: str | None = None
+
+    @property
+    def has_access(self) -> bool:
+        """The reviewer is an owner, organization member or collaborator of the repository."""
+        return self.association is None or self.association in TRUSTED_ASSOCIATIONS
 
 
 @dataclass(frozen=True)
