@@ -159,6 +159,14 @@ class TestMarkdown:
         header = next(ln for ln in md.splitlines() if ln.startswith("| PR |"))
         assert header.count(" | ") == len(PR_MD_FIELDS) - 1
 
+    def test_pr_number_links_to_github(self) -> None:
+        linked = pr(9, url="https://github.com/acme/widgets/pull/9")
+        md = render_markdown(pr_report(linked, pr(10)))
+        assert "| [#9](https://github.com/acme/widgets/pull/9) |" in md
+        assert "| #10 |" in md  # no URL, no link
+        row = next(iter(csv.DictReader(io.StringIO(render_csv(pr_report(linked))))))
+        assert row["url"] == "https://github.com/acme/widgets/pull/9"
+
     def test_commit_mode(self) -> None:
         md = render_markdown(commit_report(commit(HEAD, True), commit(OLD, False)))
         assert "| Approved by another person | n/a (local mode) |" in md

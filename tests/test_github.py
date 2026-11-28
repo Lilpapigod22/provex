@@ -102,6 +102,7 @@ def mock_pr(
             "merged_at": merged_at,
             "head": {"sha": head},
             "base": {"ref": "main"},
+            "html_url": f"https://github.com/acme/widgets/pull/{number}",
         }
     )
     if mock_reviews:
@@ -372,8 +373,31 @@ class TestCollect:
         assert rec.ai_assisted and rec.matched_rule == "trailer:claude"
         assert rec.merged_at == "2026-11-12T09:00:00Z"
         assert rec.base_ref == "main"
+        assert rec.url == "https://github.com/acme/widgets/pull/5"
+        assert rec.repo_url == "https://github.com/acme/widgets"
         assert rec.approvals[0].submitted_at == "2026-11-11T00:00:00Z"
         assert not rec.approvals[0].after_merge
+
+    def test_non_https_pr_url_is_dropped(
+        self, client: GitHubClient, router: respx.MockRouter
+    ) -> None:
+        router.get(f"{BASE}/pulls").respond(
+            json=[pull_summary(6, "2026-11-12T10:00:00Z", "2026-11-12T09:00:00Z")]
+        )
+        mock_pr(router, 6)
+        router.get(f"{BASE}/pulls/6").respond(
+            json={
+                "number": 6,
+                "title": "x",
+                "user": user("alice"),
+                "merged_by": user("bob"),
+                "merged_at": "2026-11-12T09:00:00Z",
+                "head": {"sha": HEAD},
+                "html_url": "javascript:alert(1)",
+            }
+        )
+        (rec,), _ = collect_pull_requests(client, SLUG, START, END, default_config())
+        assert rec.url is None and rec.repo_url is None and rec.base_ref is None
 
     def test_base_branch_filter_is_sent_to_the_api(
         self, client: GitHubClient, router: respx.MockRouter

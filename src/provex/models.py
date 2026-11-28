@@ -57,3 +57,11 @@ class PullRequestRecord:
     commit_authors: tuple[str, ...] = ()
     self_merged: bool = False  # the merger is a change author
     base_ref: str | None = None  # branch the PR was merged into, e.g. "main"
+    url: str | None = None  # the PR's web page (https only)
+
+    @property
+    def repo_url(self) -> str | None:
+        """Web address of the repository, derived from the PR's address."""
+        if self.url and "/pull/" in self.url:
+            return self.url.rsplit("/pull/", 1)[0]
+        return None

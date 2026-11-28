@@ -107,6 +107,10 @@ tr.r-info td:first-child{border-left-color:var(--info)}
 .c-status{width:215px}.c-review{width:235px}.c-checks{width:150px}.c-ai{width:150px}
 .c-sha{width:130px}
 .t{font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.t a,.sub a,.rev a{color:inherit;text-decoration:underline;text-decoration-color:var(--line);
+text-underline-offset:3px}
+.t a:hover,.sub a:hover,.rev a:hover{text-decoration-color:currentColor}
+a:focus-visible{outline:2px solid var(--info);outline-offset:2px;border-radius:3px}
 .num{color:var(--mute);font-weight:700;margin-right:6px}
 .sub{color:var(--mute);font-size:12.5px;margin-top:3px;line-height:1.5}
 .sub b{color:var(--dim);font-weight:600}time{white-space:nowrap}
@@ -169,6 +173,17 @@ def _time(value: str) -> str:
     return f'<time title="{_e(value)}">{_e(short)}</time>'
 
 
+def _link(url: str | None, body: str) -> str:
+    """Wrap already-escaped ``body`` in a link when ``url`` is a plain https address."""
+    if not url or not url.startswith("https://"):
+        return body
+    return f'<a href="{_e(url)}" rel="noopener noreferrer">{body}</a>'
+
+
+def _commit_url(p: PullRequestRecord, sha: str) -> str | None:
+    return f"{p.repo_url}/commit/{sha}" if p.repo_url and sha else None
+
+
 def _td(css: str, label: str, body: str) -> str:
     return f'<td class="{css}" data-label="{_e(label)}">{body}</td>'
 
@@ -223,9 +238,11 @@ def _pr_main(p: PullRequestRecord) -> str:
         extra.append("also committed: " + ", ".join(f"<b>{_e(c)}</b>" for c in others))
     if p.base_ref:
         extra.append(f"into <b>{_e(p.base_ref)}</b>")
-    extra.append(f"head <code>{_e(p.head_sha[:12])}</code>")
+    head = _link(_commit_url(p, p.head_sha), f"<code>{_e(p.head_sha[:12])}</code>")
+    extra.append(f"head {head}")
+    title = f'<span class="num">#{_e(p.number)}</span>{_e(p.title)}'
     return (
-        f'<div class="t"><span class="num">#{_e(p.number)}</span>{_e(p.title)}</div>'
+        f'<div class="t">{_link(p.url, title)}</div>'
         f'<div class="sub">{sub}</div><div class="sub">{" · ".join(extra)}</div>'
     )
 
@@ -254,7 +271,8 @@ def _pr_review(p: PullRequestRecord) -> str:
             lines.append(f'<div class="v-good">✓ {who} · on final commit{when}</div>')
         else:
             lines.append(
-                f'<div class="v-warn">◷ {who} · on older <code>{_e(a.commit_id[:7])}</code></div>'
+                f'<div class="v-warn">◷ {who} · on older '
+                f"{_link(_commit_url(p, a.commit_id), f'<code>{_e(a.commit_id[:7])}</code>')}</div>"
             )
     return f'<div class="rev">{"".join(lines)}</div>'
 

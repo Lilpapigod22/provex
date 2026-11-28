@@ -37,7 +37,7 @@ PR_MD_FIELDS: tuple[str, ...] = (
     "self_merged",
     "checks_passed",
 )
-PR_FIELDS: tuple[str, ...] = (*PR_MD_FIELDS, "base_ref")
+PR_FIELDS: tuple[str, ...] = (*PR_MD_FIELDS, "base_ref", "url")
 
 _MD_HEADERS: dict[str, str] = {
     "sha": "Commit",
@@ -263,6 +263,7 @@ def row_values(rec: Record) -> dict[str, Value]:
         "self_merged": rec.self_merged,
         "checks_passed": rec.checks_passed,
         "base_ref": rec.base_ref,
+        "url": rec.url,
     }
 
 
@@ -404,7 +405,11 @@ def render_markdown(report: Report) -> str:
         lines.append("|" + "|".join("---" for _ in report.md_fields) + "|")
         for rec in report.records:
             values = row_values(rec)
-            lines.append("| " + " | ".join(_md_cell(f, values[f]) for f in report.md_fields) + " |")
+            cells = [_md_cell(f, values[f]) for f in report.md_fields]
+            url = values.get("url")
+            if isinstance(url, str) and url.startswith("https://") and cells:
+                cells[0] = f"[{cells[0]}]({url.replace(')', '%29')})"
+            lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
 
     lines += ["## Limitations", ""]

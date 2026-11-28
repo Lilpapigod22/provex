@@ -130,6 +130,7 @@ In PR mode a PR is AI-assisted if any of its commits is.
 | `approvals[].association` (JSON) | GitHub's author association of the reviewer, e.g. `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`. |
 | `approvals[].submitted_at`, `approvals[].after_merge` (JSON) | When the approval was submitted, and whether that was after the merge. An approval given after the merge never counts as independent. |
 | `base_ref` (CSV, JSON) | The branch the PR was merged into. |
+| `url` (CSV, JSON) | The PR's page on GitHub. In Markdown and HTML reports the PR number links there, and in HTML the commit IDs link to the commits, so every row can be checked at its source. |
 | `checks_passed` | `true` if every commit status and latest check run on the head commit succeeded; `false` if any failed or is pending; empty if none were reported (counted separately as "No checks reported"). |
 
 Review follows the **four-eyes principle**: a change's *authors* are the PR opener plus every

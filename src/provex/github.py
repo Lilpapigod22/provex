@@ -423,7 +423,15 @@ def _pr_record(
         commit_authors=tuple(commit_authors),
         self_merged=review.self_merged,
         base_ref=_base_ref(pr),
+        url=_https_url(pr.get("html_url")),
     )
+
+
+def _https_url(value: object) -> str | None:
+    # Only plain https links reach the report: the value ends up in an href attribute.
+    if isinstance(value, str) and value.startswith("https://") and " " not in value:
+        return value
+    return None
 
 
 def _base_ref(pr: Mapping[str, Any]) -> str | None:

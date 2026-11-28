@@ -171,6 +171,20 @@ class TestContent:
         html = render_html(pr_report(pr(8, base_ref="main")))
         assert "into <b>main</b>" in html
 
+    def test_links_to_pull_request_and_commits(self) -> None:
+        url = "https://github.com/acme/widgets/pull/12"
+        stale = pr(12, url=url, approvals=(Approval("bob", OLD),), stale_approval=True)
+        html = render_html(pr_report(stale))
+        assert f'<a href="{url}" rel="noopener noreferrer"><span class="num">#12</span>' in html
+        assert f'href="https://github.com/acme/widgets/commit/{HEAD}"' in html
+        assert f'href="https://github.com/acme/widgets/commit/{OLD}"' in html
+        assert parse(html).loaders == []  # links navigate; nothing is loaded
+
+    def test_no_link_without_a_url(self) -> None:
+        html = render_html(pr_report(pr(13)))
+        assert '<div class="t"><span class="num">#13</span>' in html
+        assert "/commit/" not in html
+
     def test_all_clean(self) -> None:
         html = render_html(pr_report(pr(1), pr(2)))
         assert 'All <span class="n">2</span> pull requests have a clean review record.' in html
