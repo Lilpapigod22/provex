@@ -34,12 +34,12 @@ _CSP = (
 
 _CSS = """
 :root{color-scheme:dark;--bg:#0a0e1a;--panel:#111729;--panel2:#0d1324;--line:#232c44;
---soft:#1a2238;--text:#e9edf5;--dim:#a9b4c8;--mute:#7c879e;--good:#34d399;--warn:#fbbf24;
+--soft:#1a2238;--text:#e9edf5;--dim:#a9b4c8;--mute:#8a95ab;--good:#34d399;--warn:#fbbf24;
 --bad:#f87171;--info:#8b93ff;--good-bg:rgba(52,211,153,.12);--warn-bg:rgba(251,191,36,.12);
 --bad-bg:rgba(248,113,113,.12);--info-bg:rgba(139,147,255,.14);--mute-bg:rgba(124,135,158,.12)}
 @media (prefers-color-scheme: light){:root{color-scheme:light;--bg:#f5f6fa;--panel:#ffffff;
---panel2:#f9fafc;--line:#e1e5ee;--soft:#eef1f6;--text:#101624;--dim:#4a5568;--mute:#6b7586;
---good:#047857;--warn:#a16207;--bad:#b91c1c;--info:#4f46e5;--good-bg:#e7f6ef;--warn-bg:#fdf3dc;
+--panel2:#f9fafc;--line:#e1e5ee;--soft:#eef1f6;--text:#101624;--dim:#4a5568;--mute:#636d7e;
+--good:#047857;--warn:#8f5b07;--bad:#b91c1c;--info:#4f46e5;--good-bg:#e7f6ef;--warn-bg:#fdf3dc;
 --bad-bg:#fdecec;--info-bg:#eceefe;--mute-bg:#f0f2f6}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;
