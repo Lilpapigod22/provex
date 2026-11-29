@@ -63,6 +63,22 @@ class PullRequestRecord:
     url: str | None = None  # the PR's web page (https only)
 
     @property
+    def older_approvals(self) -> tuple[Approval, ...]:
+        """Approvals given on a commit other than the final head."""
+        return tuple(a for a in self.approvals if a.commit_id != self.head_sha)
+
+    @property
+    def rebased_same_changes(self) -> bool:
+        """Every approval on an older commit covered exactly the merged changes (a rebase)."""
+        older = self.older_approvals
+        return bool(older) and all(a.same_changes is True for a in older)
+
+    @property
+    def changed_after_approval(self) -> bool:
+        """Some approval on an older commit covered different changes, or could not be checked."""
+        return any(a.same_changes is not True for a in self.older_approvals)
+
+    @property
     def repo_url(self) -> str | None:
         """Web address of the repository, derived from the PR's address."""
         if self.url and "/pull/" in self.url:

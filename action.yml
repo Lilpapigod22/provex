@@ -20,8 +20,8 @@ inputs:
   fail-on:
     description: >-
       Flags that fail the step when any row raises them, space- or comma-separated
-      (ai-assisted, not-approved, stale-approval, self-approved, self-merged-unapproved,
-      checks-not-passed, no-checks, ai-unreviewed).
+      (ai-assisted, not-approved, stale-approval, changed-after-approval, self-approved,
+      self-merged-unapproved, checks-not-passed, no-checks, ai-unreviewed).
     required: false
     default: ""
   token:

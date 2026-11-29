@@ -37,7 +37,7 @@ PR_MD_FIELDS: tuple[str, ...] = (
     "self_merged",
     "checks_passed",
 )
-PR_FIELDS: tuple[str, ...] = (*PR_MD_FIELDS, "base_ref", "url")
+PR_FIELDS: tuple[str, ...] = (*PR_MD_FIELDS, "base_ref", "url", "rebased_same_changes")
 
 _MD_HEADERS: dict[str, str] = {
     "sha": "Commit",
@@ -97,6 +97,12 @@ FAIL_FLAGS: dict[str, FailFlag] = {
         True,
         _pr(lambda r: r.stale_approval),
     ),
+    "changed-after-approval": FailFlag(
+        "a PR has an approval on an older commit whose changes differ from what was merged, "
+        "or could not be compared (a pure rebase does not raise it)",
+        True,
+        _pr(lambda r: r.changed_after_approval),
+    ),
     "self-approved": FailFlag(
         "a PR was approved by one of its authors (opener or commit author)",
         True,
@@ -154,6 +160,7 @@ class Summary:
     checks_not_passed: int | None
     checks_not_reported: int | None
     ai_unreviewed: int | None
+    rebased_same_changes: int | None = None  # PRs whose older approvals all match (rebases)
 
 
 @dataclass(frozen=True)
@@ -208,6 +215,7 @@ class Report:
             checks_not_passed=sum(p.checks_passed is False for p in prs),
             checks_not_reported=sum(p.checks_passed is None for p in prs),
             ai_unreviewed=sum(p.ai_assisted and not p.approved_by_other for p in prs),
+            rebased_same_changes=sum(p.rebased_same_changes for p in prs),
         )
 
     def flagged(self) -> list[tuple[str, list[str]]]:
@@ -243,6 +251,7 @@ def row_values(rec: Record) -> dict[str, Value]:
             "has_access": a.has_access,
             "submitted_at": a.submitted_at,
             "after_merge": a.after_merge,
+            "same_changes": a.same_changes,
         }
         for a in rec.approvals
     ]
@@ -264,6 +273,7 @@ def row_values(rec: Record) -> dict[str, Value]:
         "checks_passed": rec.checks_passed,
         "base_ref": rec.base_ref,
         "url": rec.url,
+        "rebased_same_changes": rec.rebased_same_changes,
     }
 
 
@@ -291,6 +301,13 @@ def limitations(mode: Mode) -> list[str]:
             "dismissed). Bot approvals, and approvals submitted after the merge, are listed but "
             "never count as approval by another person. "
             "Merging is not approving: a merge by an author is reported as self-merged.",
+            "For an approval on an older commit, provex compares the change that commit makes "
+            "with the merged change, both measured from where the PR's final version branched "
+            "off: same files, same status, and identical file contents or identical added and "
+            "removed lines (line numbers and context ignored). A match is labelled 'same "
+            "changes' (typically a rebase) but still does not count as an approval of the final "
+            "commit. When GitHub no longer has the older commit, lists 300+ files, or a binary "
+            "file differs, no claim is made.",
             "Only pull requests merged on GitHub are included; commits pushed directly to a "
             "branch are not covered in PR mode.",
         ]
@@ -333,7 +350,9 @@ def _md_cell(name: str, value: Value) -> str:
         return ", ".join(
             f"{_md_escape(str(a['reviewer']))}{' (bot)' if a['bot'] else ''}"
             f"{'' if a.get('has_access', True) else ' (no repo access)'}"
-            f"{' (after merge)' if a.get('after_merge') else ''} "
+            f"{' (after merge)' if a.get('after_merge') else ''}"
+            f"{' (same changes)' if a.get('same_changes') is True else ''}"
+            f"{' (changes differ)' if a.get('same_changes') is False else ''} "
             f"@ `{str(a['commit_id'])[:7]}`"
             for a in value
             if isinstance(a, dict)
@@ -377,6 +396,7 @@ def render_markdown(report: Report) -> str:
         f"| AI-assisted | {s.ai_assisted} |",
         f"| Approved by another person | {count(s.approved_by_other)} |",
         f"| Stale approvals | {count(s.stale_approval)} |",
+        f"| ...of which rebased with the same changes | {count(s.rebased_same_changes)} |",
         f"| Self-approved (approved by an author) | {count(s.self_approved)} |",
         f"| Merged by an author without independent approval | {count(s.self_merged_unapproved)} |",
         f"| Checks failed or pending | {count(s.checks_not_passed)} |",
@@ -474,6 +494,7 @@ def render_json(report: Report) -> str:
             "checks_not_passed": s.checks_not_passed,
             "checks_not_reported": s.checks_not_reported,
             "ai_unreviewed": s.ai_unreviewed,
+            "rebased_same_changes": s.rebased_same_changes,
         },
         "fail_on": {
             "flags": list(report.fail_on),

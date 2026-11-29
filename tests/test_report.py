@@ -167,6 +167,21 @@ class TestMarkdown:
         row = next(iter(csv.DictReader(io.StringIO(render_csv(pr_report(linked))))))
         assert row["url"] == "https://github.com/acme/widgets/pull/9"
 
+    def test_rebased_approval_is_labelled(self) -> None:
+        rebased = pr(11, approvals=(Approval("bob", OLD, same_changes=True),), stale_approval=True)
+        changed = pr(12, approvals=(Approval("eve", OLD, same_changes=False),), stale_approval=True)
+        report = pr_report(rebased, changed)
+        md = render_markdown(report)
+        assert "bob (same changes) @ `bbbbbbb`" in md
+        assert "eve (changes differ) @ `bbbbbbb`" in md
+        assert "| ...of which rebased with the same changes | 1 |" in md
+        doc = json.loads(render_json(report))
+        assert doc["summary"]["rebased_same_changes"] == 1
+        assert [r["rebased_same_changes"] for r in doc["rows"]] == [True, False]
+        assert doc["rows"][0]["approvals"][0]["same_changes"] is True
+        rows = list(csv.DictReader(io.StringIO(render_csv(report))))
+        assert [r["rebased_same_changes"] for r in rows] == ["true", "false"]
+
     def test_commit_mode(self) -> None:
         md = render_markdown(commit_report(commit(HEAD, True), commit(OLD, False)))
         assert "| Approved by another person | n/a (local mode) |" in md
@@ -252,6 +267,7 @@ class TestCsvJson:
                 "has_access": True,
                 "submitted_at": None,
                 "after_merge": False,
+                "same_changes": None,
             }
         ]
         assert doc["fail_on"]["flagged"] == [{"row": "#4", "flags": ["ai-unreviewed"]}]
@@ -277,6 +293,7 @@ class TestFailOn:
             ("ai-assisted", ["#2", "#4"]),
             ("not-approved", ["#3", "#4"]),
             ("stale-approval", ["#3"]),
+            ("changed-after-approval", ["#3"]),  # not compared, so not cleared
             ("self-approved", ["#3"]),
             ("self-merged-unapproved", ["#4"]),
             ("checks-not-passed", ["#3"]),
@@ -287,6 +304,17 @@ class TestFailOn:
     def test_each_flag(self, flag: str, expected: list[str]) -> None:
         flagged = pr_report(*sample_prs(), fail_on=(flag,)).flagged()
         assert [label for label, _ in flagged] == expected
+
+    def test_rebase_does_not_raise_changed_after_approval(self) -> None:
+        def stale(n: int, same: bool | None) -> PullRequestRecord:
+            return pr(n, approvals=(Approval("bob", OLD, same_changes=same),), stale_approval=True)
+
+        report = pr_report(
+            stale(1, True), stale(2, False), stale(3, None), fail_on=("changed-after-approval",)
+        )
+        assert [label for label, _ in report.flagged()] == ["#2", "#3"]
+        stale_too = dataclasses.replace(report, fail_on=("stale-approval",))
+        assert [label for label, _ in stale_too.flagged()] == ["#1", "#2", "#3"]  # unchanged
 
     def test_ai_assisted_in_commit_mode(self) -> None:
         report = commit_report(commit(HEAD, True), commit(OLD, False), fail_on=("ai-assisted",))

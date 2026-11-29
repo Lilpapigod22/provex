@@ -123,7 +123,7 @@ font-size:12px;font-weight:650;line-height:1.5;white-space:nowrap}
 .gate{font-size:11.5px;color:var(--bad);font-weight:700}
 .rev{font-size:13px;line-height:1.45}
 .rev .who{font-weight:600}
-.v-good{color:var(--good)}.v-warn{color:var(--warn)}.v-bad{color:var(--bad)}.v-muted{color:var(--mute)}
+.v-info{color:var(--info)}.v-good{color:var(--good)}.v-warn{color:var(--warn)}.v-bad{color:var(--bad)}.v-muted{color:var(--mute)}
 .dash{color:var(--mute)}
 .empty{padding:28px;text-align:center;color:var(--mute);background:var(--panel);
 border:1px solid var(--line);border-radius:14px}
@@ -204,7 +204,9 @@ def pr_findings(p: PullRequestRecord) -> list[tuple[str, Tone]]:
         found.append(("Approved by its author", "bad"))
     if p.checks_passed is False:
         found.append(("Checks failed or pending", "bad"))
-    if p.stale_approval:
+    if p.stale_approval and p.rebased_same_changes:
+        found.append(("Rebased after approval, same changes", "info"))
+    elif p.stale_approval:
         found.append(("Approval on an older commit", "warn"))
     if p.checks_passed is None:
         found.append(("No checks reported", "warn"))
@@ -269,6 +271,17 @@ def _pr_review(p: PullRequestRecord) -> str:
         elif a.commit_id == p.head_sha:
             when = f" · {_time(a.submitted_at)}" if a.submitted_at else ""
             lines.append(f'<div class="v-good">✓ {who} · on final commit{when}</div>')
+        elif a.same_changes is True:
+            lines.append(
+                f'<div class="v-info">↻ {who} · same changes, new commit '
+                f"{_link(_commit_url(p, a.commit_id), f'<code>{_e(a.commit_id[:7])}</code>')}</div>"
+            )
+        elif a.same_changes is False:
+            lines.append(
+                f'<div class="v-warn">◷ {who} · on older '
+                f"{_link(_commit_url(p, a.commit_id), f'<code>{_e(a.commit_id[:7])}</code>')}"
+                ", changes differ</div>"
+            )
         else:
             lines.append(
                 f'<div class="v-warn">◷ {who} · on older '
@@ -409,6 +422,7 @@ def _hero_prs(report: Report) -> list[str]:
         _Tile("Self-merged without independent approval", s.self_merged_unapproved or 0, "bad"),
         _Tile("Approved by one of its authors", s.self_approved or 0, "bad"),
         _Tile("Approval on an older commit", s.stale_approval or 0, "warn"),
+        _Tile("...of which rebased, same changes", s.rebased_same_changes or 0, "info"),
         _Tile("Checks failed or pending", s.checks_not_passed or 0, "bad"),
         _Tile("No checks reported", s.checks_not_reported or 0, "warn"),
         _Tile("AI-assisted", s.ai_assisted, "info"),
@@ -445,7 +459,14 @@ _HELP_PRS = (
     ("Approved by its author", "The PR opener or one of its commit authors approved it."),
     (
         "Approval on an older commit",
-        "An approval was given before the last push, so the final code wasn't the code reviewed.",
+        "An approval was given before the last push, and the code changed (or could not be "
+        "compared) since, so the final code may not be the code reviewed.",
+    ),
+    (
+        "Rebased after approval, same changes",
+        "Every approval is on an older commit whose changes match the merged ones exactly, "
+        "typically a rebase. Shown so it can be told apart from code that changed after "
+        "review; it still does not count as an approval of the final commit.",
     ),
     (
         "Checks failed / pending",
@@ -467,6 +488,8 @@ def _help_tone(key: str) -> Tone:
         return "good"
     if key in ("Approval on an older commit", "No checks reported"):
         return "warn"
+    if key.startswith("Rebased"):
+        return "info"
     return "bad"
 
 

@@ -185,6 +185,30 @@ class TestContent:
         assert '<div class="t"><span class="num">#13</span>' in html
         assert "/commit/" not in html
 
+    def test_rebased_after_approval(self) -> None:
+        rebased = pr(
+            14,
+            url="https://github.com/acme/widgets/pull/14",
+            approvals=(Approval("bob", OLD, same_changes=True),),
+            stale_approval=True,
+            approved_by_other=False,
+        )
+        html = render_html(pr_report(rebased))
+        assert 'class="chip k-info">Rebased after approval, same changes<' in html
+        assert "Approval on an older commit<" not in html.split("How to read")[1].split("</dl>")[1]
+        assert (
+            '<div class="v-info">↻ <span class="who">bob</span> · same changes, new commit '
+            f'<a href="https://github.com/acme/widgets/commit/{OLD}"' in html
+        )
+        assert '<div class="l">...of which rebased, same changes</div>' in html
+        assert "No independent approval" in html  # the rule stays strict
+
+    def test_changed_after_approval_says_so(self) -> None:
+        changed = pr(15, approvals=(Approval("eve", OLD, same_changes=False),), stale_approval=True)
+        html = render_html(pr_report(changed))
+        assert ", changes differ</div>" in html
+        assert 'class="chip k-warn">Approval on an older commit<' in html
+
     def test_all_clean(self) -> None:
         html = render_html(pr_report(pr(1), pr(2)))
         assert 'All <span class="n">2</span> pull requests have a clean review record.' in html

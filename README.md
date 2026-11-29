@@ -84,6 +84,7 @@ provex report --repo . --since 2026-11-01 --until 2026-11-30 --format json --out
 | `ai-assisted` | the change is AI-assisted | both |
 | `not-approved` | no independent approval (see below) on the final head commit | PR |
 | `stale-approval` | an approval targets a commit other than the final head | PR |
+| `changed-after-approval` | an approval on an older commit covers different changes than were merged, or could not be compared; a pure rebase does not raise it | PR |
 | `self-approved` | one of the change's authors approved it | PR |
 | `self-merged-unapproved` | one of the change's authors merged it without an independent approval | PR |
 | `checks-not-passed` | head-commit checks failed or are still pending | PR |
@@ -123,6 +124,8 @@ In PR mode a PR is AI-assisted if any of its commits is.
 |---|---|
 | `approvals` | Each reviewer's latest decisive review (approve / request changes / dismissed) that is an approval, with the commit it approved. |
 | `stale_approval` | Some approval is on a commit other than the PR's final head. |
+| `rebased_same_changes` (CSV, JSON) | Every approval on an older commit covers exactly the changes that were merged, typically because the branch was rebased after review. See [Rebased pull requests](#rebased-pull-requests). |
+| `approvals[].same_changes` (JSON) | For an approval on an older commit: `true` if that commit makes the same changes as the merged code, `false` if not, empty if it could not be compared. |
 | `commit_authors` | GitHub logins of commit authors other than the PR opener. |
 | `self_approved` | An approval came from one of the change's authors. |
 | `self_merged` | The merger is one of the change's authors. Merging is not approving, so this alone is not a finding; it matters together with `approved_by_other`. |
@@ -140,6 +143,28 @@ owning organization, or an invited collaborator (GitHub's `author_association`).
 repository anyone can leave an "approved" review; those approvals are listed but never count. So a maintainer who pushes a fix-up commit to a contributor's PR
 and then approves it is not an independent reviewer, while an author who merges after a proper
 independent approval is fine.
+
+### Rebased pull requests
+
+Rebasing a branch after review replays the same edits as new commits, so every approval is
+on an "older commit" even though nothing changed. provex tells the two cases apart. For each
+older approved commit it asks GitHub for the change that commit makes and for the merged
+change, both measured from where the PR's final version branched off, and compares them file
+by file: same files, same status (added, renamed, ...), and identical file contents or
+identical added and removed lines. Line numbers and unchanged context are ignored, so edits
+that moved because the base branch grew still match.
+
+- Same changes: the PR is labelled **Rebased after approval, same changes** and the approval
+  line reads "same changes, new commit".
+- Different changes: "Approval on an older commit", with "changes differ" on the approval.
+- Cannot tell (GitHub no longer has the commit, the comparison lists 300 or more files, or a
+  binary file differs): reported as an approval on an older commit, with no claim either way.
+
+A rebased approval is still **not** counted as an approval of the final commit: the label
+helps a reviewer decide where to look, the rule stays strict. To gate CI only on code that
+really changed after review, use `--fail-on changed-after-approval` instead of
+`stale-approval`. The check costs one API call per older approved commit plus one per PR,
+and only for PRs that have such approvals.
 
 ### Configuration: `.provex.toml`
 
