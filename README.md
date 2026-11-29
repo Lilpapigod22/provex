@@ -247,7 +247,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0              # full history; shallow clones miss commits
-      - uses: plamen-nedyalkov/provex@v0.6.0
+      - uses: plamen-nedyalkov/provex@v0.7.0
         with:
           since: "2026-11-01"         # default: 30 days before today
           until: "2026-11-30"         # default: today (UTC)
@@ -306,6 +306,16 @@ Tests build throwaway git repositories and mock the GitHub API with `respx`. The
 network calls.
 
 ## Changelog
+
+**0.7.0**: tells rebases apart from code that changed after review.
+- For each approval on an older commit, provex compares that commit's changes with the merged
+  changes. A match is labelled **Rebased after approval, same changes**; otherwise the approval
+  says "changes differ". A rebased approval still does not count as an approval of the final
+  commit. See [Rebased pull requests](#rebased-pull-requests).
+- New `--fail-on changed-after-approval`: fail only when the code really changed after an
+  approval (or cannot be compared). `stale-approval` is unchanged.
+- CSV and JSON gain `rebased_same_changes`; JSON approvals gain `same_changes`; the summary
+  counts rebased PRs.
 
 **0.6.0**: stricter, checkable review evidence. Existing command lines and workflows keep
 working; JSON and CSV only gain fields.
