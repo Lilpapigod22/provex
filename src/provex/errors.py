@@ -23,3 +23,7 @@ class GitHubError(ProvexError):
     """The GitHub API failed or refused a request."""
 
     exit_code = 3
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # HTTP status, when the API answered with an error

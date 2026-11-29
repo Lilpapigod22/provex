@@ -30,6 +30,9 @@ class Approval:
     association: str | None = None
     submitted_at: str | None = None  # ISO 8601 in UTC, when the review was submitted
     after_merge: bool = False  # submitted after the PR was merged: not a pre-merge review
+    # For an approval on an older commit: did that commit carry exactly the changes that were
+    # merged (True, e.g. a rebase), different changes (False), or could GitHub not tell (None)?
+    same_changes: bool | None = None
 
     @property
     def has_access(self) -> bool:

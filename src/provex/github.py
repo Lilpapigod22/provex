@@ -7,7 +7,7 @@ through :func:`redact` as a second line of defence.
 
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -27,6 +27,11 @@ _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _DECISIVE_REVIEW_STATES = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
 _PASSING_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
 _PR_COMMITS_API_CAP = 250  # GET /pulls/{n}/commits never returns more than this
+_COMPARE_FILES_API_CAP = 300  # GET /compare lists at most this many files; more means truncated
+
+# One changed file as GitHub's compare API reports it, reduced to what decides whether two
+# versions of a pull request make the same change.
+FileChange = tuple[str, str | None, str, str | None, tuple[str, ...] | None]
 
 
 def redact(text: str, secret: str) -> str:
@@ -163,7 +168,7 @@ class GitHubClient:
             )
         else:
             msg = f"GitHub API error {status} for {path}{': ' + detail if detail else ''}"
-        return GitHubError(redact(msg, self._token))
+        return GitHubError(redact(msg, self._token), status=status)
 
     # -- requests
 
@@ -398,6 +403,9 @@ def _pr_record(
     merged_at = _iso_z(_parse_ts(str(pr["merged_at"])))
     reviews = list(client.paginate(f"{base}/pulls/{number}/reviews"))
     review = assess_reviews(author, merged_by, head_sha, reviews, commit_authors, merged_at)
+    approvals = check_older_approvals(
+        client, base, _fork_point(commits), head_sha, review.approvals
+    )
 
     status = client.get_json(f"{base}/commits/{head_sha}/status", {"per_page": 100})
     runs = list(
@@ -413,7 +421,7 @@ def _pr_record(
         merged_at=merged_at,
         merged_by=merged_by,
         head_sha=head_sha,
-        approvals=review.approvals,
+        approvals=approvals,
         stale_approval=review.stale_approval,
         self_approved=review.self_approved,
         approved_by_other=review.approved_by_other,
@@ -425,6 +433,126 @@ def _pr_record(
         base_ref=_base_ref(pr),
         url=_https_url(pr.get("html_url")),
     )
+
+
+def change_set(files: Sequence[Mapping[str, Any]]) -> dict[str, FileChange] | None:
+    """Reduce a compare API ``files`` list to the change each file carries.
+
+    Per file: name, previous name, status, blob SHA of the result, and the added and removed
+    lines of its patch. Hunk headers (line numbers) and unchanged context lines are left out,
+    so the same edit made on top of a moved base branch reduces to the same value. Returns
+    None when the list may be truncated.
+    """
+    if len(files) >= _COMPARE_FILES_API_CAP:
+        return None
+    out: dict[str, FileChange] = {}
+    for f in files:
+        name = f.get("filename")
+        if not isinstance(name, str):
+            return None
+        patch = f.get("patch")
+        lines = (
+            tuple(ln for ln in patch.splitlines() if ln[:1] in ("+", "-", "\\"))
+            if isinstance(patch, str)
+            else None
+        )
+        previous = f.get("previous_filename")
+        sha = f.get("sha")
+        out[name] = (
+            name,
+            previous if isinstance(previous, str) else None,
+            str(f.get("status") or ""),
+            sha if isinstance(sha, str) else None,
+            lines,
+        )
+    return out
+
+
+def same_changes(
+    approved: Mapping[str, FileChange] | None, final: Mapping[str, FileChange] | None
+) -> bool | None:
+    """True if both versions change the same files in the same way; None if unknowable.
+
+    A file matches when name, previous name and status agree and either the resulting file
+    is byte-identical (same blob SHA) or its added and removed lines are identical. A file
+    whose patch GitHub omits (binary or very large) can only match by blob SHA; if it does
+    not, the answer is None rather than a guess.
+    """
+    if approved is None or final is None:
+        return None
+    if approved.keys() != final.keys():
+        return False
+    unknown = False
+    for name, (_, prev_a, status_a, sha_a, lines_a) in approved.items():
+        _, prev_f, status_f, sha_f, lines_f = final[name]
+        if (prev_a, status_a) != (prev_f, status_f):
+            return False
+        if sha_a is not None and sha_a == sha_f:
+            continue
+        if lines_a is None or lines_f is None:
+            unknown = True
+        elif lines_a != lines_f:
+            return False
+    return None if unknown else True
+
+
+def _changes_since_base(
+    client: GitHubClient, base: str, base_sha: str, sha: str
+) -> dict[str, FileChange] | None:
+    """The change ``sha`` makes on top of its merge base with ``base_sha``, or None.
+
+    None when GitHub no longer has the commit (for example after a force push and garbage
+    collection) or refuses the comparison; the caller reports that as "cannot verify".
+    """
+    try:
+        data = client.get_json(f"{base}/compare/{base_sha}...{sha}")
+    except GitHubError as exc:
+        if exc.status in (404, 422):
+            return None
+        raise
+    files = data.get("files") if isinstance(data, dict) else None
+    return change_set(files) if isinstance(files, list) else None
+
+
+def check_older_approvals(
+    client: GitHubClient,
+    base: str,
+    fork_point: str | None,
+    head_sha: str,
+    approvals: tuple[Approval, ...],
+) -> tuple[Approval, ...]:
+    """Set ``same_changes`` on approvals given on a commit other than the final head.
+
+    ``fork_point`` is the parent of the PR's first commit, i.e. where its final version
+    branched off. Each version is compared from its merge base with that commit (a three-dot
+    compare): for the final head that is exactly the PR's diff, whatever the merge strategy;
+    for an older commit that was later rebased it is the commit's own fork point, so the
+    same edits replayed on a newer base compare equal. One API call per distinct older
+    commit plus one for the head, and only for PRs that have such approvals.
+    """
+    older = {a.commit_id for a in approvals if a.commit_id and a.commit_id != head_sha}
+    if not older or not fork_point:
+        return approvals
+    final = _changes_since_base(client, base, fork_point, head_sha)
+    verdict = {
+        sha: same_changes(_changes_since_base(client, base, fork_point, sha), final)
+        for sha in sorted(older)
+    }
+    return tuple(
+        replace(a, same_changes=verdict[a.commit_id]) if a.commit_id in verdict else a
+        for a in approvals
+    )
+
+
+def _fork_point(commits: Sequence[Mapping[str, Any]]) -> str | None:
+    """Parent of the PR's first commit: where its final version branched off."""
+    if not commits:
+        return None
+    parents = commits[0].get("parents")
+    if not isinstance(parents, list) or not parents or not isinstance(parents[0], dict):
+        return None
+    sha = parents[0].get("sha")
+    return sha if isinstance(sha, str) and sha else None
 
 
 def _https_url(value: object) -> str | None:

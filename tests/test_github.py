@@ -10,7 +10,14 @@ import respx
 
 from provex.config import default_config
 from provex.errors import GitHubError, InputError
-from provex.github import GitHubClient, assess_checks, assess_reviews, collect_pull_requests
+from provex.github import (
+    GitHubClient,
+    assess_checks,
+    assess_reviews,
+    change_set,
+    collect_pull_requests,
+    same_changes,
+)
 
 API = "https://api.github.com"
 SLUG = "acme/widgets"
@@ -71,12 +78,21 @@ def review(
     return out
 
 
-def gh_commit(sha: str, message: str, name: str = "Alice", login: str = "alice") -> dict[str, Any]:
-    return {
+def gh_commit(
+    sha: str,
+    message: str,
+    name: str = "Alice",
+    login: str = "alice",
+    parent: str | None = None,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
         "sha": sha,
         "commit": {"message": message, "author": {"name": name, "email": f"{login}@example.com"}},
         "author": user(login),
     }
+    if parent:
+        out["parents"] = [{"sha": parent}]
+    return out
 
 
 def mock_pr(
@@ -588,3 +604,155 @@ class TestRetries:
     def test_rejects_empty_token(self) -> None:
         with pytest.raises(InputError):
             GitHubClient("")
+
+
+# -- approvals on an older commit: same changes after a rebase?
+
+BASE_SHA = "b" * 40
+
+
+def changed(
+    name: str, patch: str | None, sha: str = "blob1", status: str = "modified"
+) -> dict[str, Any]:
+    out: dict[str, Any] = {"filename": name, "status": status, "sha": sha}
+    if patch is not None:
+        out["patch"] = patch
+    return out
+
+
+EDIT_BEFORE_REBASE = "@@ -10,4 +10,4 @@ def f():\n     a = 1\n-    b = 2\n+    b = 3\n     c = 4"
+# Same edit replayed on a base where lines were added above it and the context changed.
+EDIT_AFTER_REBASE = "@@ -14,4 +14,4 @@ def f():\n     a = 10\n-    b = 2\n+    b = 3\n     c = 40"
+
+
+class TestSameChanges:
+    def test_rebase_with_moved_lines_is_the_same_change(self) -> None:
+        a = change_set([changed("app.py", EDIT_BEFORE_REBASE, sha="x1")])
+        b = change_set([changed("app.py", EDIT_AFTER_REBASE, sha="x2")])
+        assert same_changes(a, b) is True
+
+    def test_different_edit_is_not_the_same(self) -> None:
+        a = change_set([changed("app.py", EDIT_BEFORE_REBASE, sha="x1")])
+        b = change_set([changed("app.py", EDIT_BEFORE_REBASE.replace("b = 3", "b = 4"), "x2")])
+        assert same_changes(a, b) is False
+
+    def test_extra_file_is_not_the_same(self) -> None:
+        a = change_set([changed("app.py", EDIT_BEFORE_REBASE)])
+        b = change_set([changed("app.py", EDIT_BEFORE_REBASE), changed("x.py", "+new")])
+        assert same_changes(a, b) is False
+
+    def test_rename_versus_edit_is_not_the_same(self) -> None:
+        a = change_set([changed("app.py", EDIT_BEFORE_REBASE)])
+        b = change_set([changed("app.py", EDIT_BEFORE_REBASE, status="renamed")])
+        assert same_changes(a, b) is False
+
+    def test_binary_file_matches_only_by_identical_content(self) -> None:
+        same = change_set([changed("logo.png", None, sha="img1")])
+        assert same_changes(same, change_set([changed("logo.png", None, sha="img1")])) is True
+        other = change_set([changed("logo.png", None, sha="img2")])
+        assert same_changes(same, other) is None  # cannot tell, so no claim
+
+    def test_truncated_file_list_cannot_be_judged(self) -> None:
+        many = [changed(f"f{i}.py", "+x") for i in range(300)]
+        assert change_set(many) is None
+        assert same_changes(None, change_set([changed("a.py", "+x")])) is None
+
+    def test_no_newline_marker_counts(self) -> None:
+        a = change_set(
+            [changed("a.txt", "@@ -1 +1 @@\n-x\n+y\n\\ No newline at end of file", "s1")]
+        )
+        b = change_set([changed("a.txt", "@@ -1 +1 @@\n-x\n+y", "s2")])
+        assert same_changes(a, b) is False
+
+
+class TestOlderApprovalCheck:
+    def setup_pr(self, router: respx.MockRouter, reviews: list[dict[str, Any]]) -> None:
+        router.get(f"{BASE}/pulls").respond(
+            json=[pull_summary(9, "2026-11-12T10:00:00Z", "2026-11-12T09:00:00Z")]
+        )
+        # The final version's first commit branches off BASE_SHA.
+        commits = [gh_commit("c" * 40, "Change", parent=BASE_SHA), gh_commit(HEAD, "Fix")]
+        mock_pr(router, 9, reviews=reviews, commits=commits)
+
+    def test_rebased_approval_is_marked_same_changes(
+        self, client: GitHubClient, router: respx.MockRouter
+    ) -> None:
+        self.setup_pr(router, [review("bob", "APPROVED", OLD, "2026-11-11")])
+        router.get(f"{BASE}/compare/{BASE_SHA}...{HEAD}").respond(
+            json={"files": [changed("app.py", EDIT_AFTER_REBASE, sha="x2")]}
+        )
+        router.get(f"{BASE}/compare/{BASE_SHA}...{OLD}").respond(
+            json={"files": [changed("app.py", EDIT_BEFORE_REBASE, sha="x1")]}
+        )
+        (rec,), _ = collect_pull_requests(client, SLUG, START, END, default_config())
+        assert rec.approvals[0].same_changes is True
+        # Still not counted: the label informs the reader, the rule stays strict.
+        assert rec.stale_approval and not rec.approved_by_other
+
+    def test_changed_after_approval(self, client: GitHubClient, router: respx.MockRouter) -> None:
+        self.setup_pr(router, [review("bob", "APPROVED", OLD, "2026-11-11")])
+        router.get(f"{BASE}/compare/{BASE_SHA}...{HEAD}").respond(
+            json={"files": [changed("app.py", EDIT_AFTER_REBASE), changed("new.py", "+x")]}
+        )
+        router.get(f"{BASE}/compare/{BASE_SHA}...{OLD}").respond(
+            json={"files": [changed("app.py", EDIT_BEFORE_REBASE)]}
+        )
+        (rec,), _ = collect_pull_requests(client, SLUG, START, END, default_config())
+        assert rec.approvals[0].same_changes is False
+
+    def test_commit_gone_from_github_is_unknown_not_an_error(
+        self, client: GitHubClient, router: respx.MockRouter
+    ) -> None:
+        self.setup_pr(router, [review("bob", "APPROVED", OLD, "2026-11-11")])
+        router.get(f"{BASE}/compare/{BASE_SHA}...{HEAD}").respond(json={"files": []})
+        router.get(f"{BASE}/compare/{BASE_SHA}...{OLD}").respond(
+            404, json={"message": "No common ancestor"}
+        )
+        (rec,), _ = collect_pull_requests(client, SLUG, START, END, default_config())
+        assert rec.approvals[0].same_changes is None
+
+    def test_other_api_errors_still_fail_the_run(
+        self, client: GitHubClient, router: respx.MockRouter
+    ) -> None:
+        self.setup_pr(router, [review("bob", "APPROVED", OLD, "2026-11-11")])
+        router.get(f"{BASE}/compare/{BASE_SHA}...{HEAD}").respond(401, json={})
+        with pytest.raises(GitHubError, match="401"):
+            collect_pull_requests(client, SLUG, START, END, default_config())
+
+    def test_no_compare_calls_when_every_approval_is_on_the_final_commit(
+        self, client: GitHubClient, router: respx.MockRouter
+    ) -> None:
+        self.setup_pr(router, [review("bob", "APPROVED", HEAD, "2026-11-11")])
+        compare = router.get(url__startswith=f"{BASE}/compare/").respond(json={"files": []})
+        (rec,), _ = collect_pull_requests(client, SLUG, START, END, default_config())
+        assert not compare.called and rec.approvals[0].same_changes is None
+
+    def test_one_call_per_distinct_older_commit(
+        self, client: GitHubClient, router: respx.MockRouter
+    ) -> None:
+        self.setup_pr(
+            router,
+            [
+                review("bob", "APPROVED", OLD, "2026-11-11"),
+                review("carol", "APPROVED", OLD, "2026-11-11"),
+            ],
+        )
+        head = router.get(f"{BASE}/compare/{BASE_SHA}...{HEAD}").respond(
+            json={"files": [changed("app.py", EDIT_AFTER_REBASE)]}
+        )
+        old = router.get(f"{BASE}/compare/{BASE_SHA}...{OLD}").respond(
+            json={"files": [changed("app.py", EDIT_BEFORE_REBASE)]}
+        )
+        (rec,), _ = collect_pull_requests(client, SLUG, START, END, default_config())
+        assert head.call_count == 1 and old.call_count == 1
+        assert [a.same_changes for a in rec.approvals] == [True, True]
+
+    def test_without_a_fork_point_nothing_is_claimed(
+        self, client: GitHubClient, router: respx.MockRouter
+    ) -> None:
+        router.get(f"{BASE}/pulls").respond(
+            json=[pull_summary(9, "2026-11-12T10:00:00Z", "2026-11-12T09:00:00Z")]
+        )
+        mock_pr(router, 9, reviews=[review("bob", "APPROVED", OLD, "2026-11-11")])
+        (rec,), _ = collect_pull_requests(client, SLUG, START, END, default_config())
+        assert rec.approvals[0].same_changes is None
